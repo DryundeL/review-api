@@ -49,7 +49,7 @@ compose config --quiet
 compose up -d --no-build --no-recreate --wait --wait-timeout 120 postgres redis
 compose stop worker bot
 # API applies migrations before becoming ready. Do not restart the databases.
-compose up -d --no-build --pull never --no-deps --force-recreate --wait --wait-timeout 180 app
+compose up -d --no-build --pull never --no-deps --force-recreate --wait --wait-timeout 360 app
 compose up -d --no-build --pull never --no-deps --force-recreate --wait --wait-timeout 90 worker bot
 
 set_ref() {

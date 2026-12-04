@@ -781,6 +781,10 @@ SELECT 'game'::TEXT AS type, id, title, original_title, info, poster_url, extern
 
 DROP TABLE media_objects;
 
+ANALYZE manga, manhwa, manhua, light_novels, comics, books, series, movies, doramas,
+    anime_series, anime_movies, cartoon_series, cartoon_movies, games,
+    reviews, list_template_items, list_template_version_items;
+
 -- +goose Down
 -- Merging back needs ids and external keys unique across all type tables; otherwise refuse.
 -- +goose StatementBegin

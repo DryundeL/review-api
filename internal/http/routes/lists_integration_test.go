@@ -114,7 +114,7 @@ func TestListsHTTPIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO media_objects (id, title, type, info, poster_url) VALUES ($1, 'Berserk', 'manga', '{"releaseStatus":"completed"}', 'https://cdn.example/b.jpg')`, work); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO manga (id, title, info, poster_url) VALUES ($1, 'Berserk', '{"releaseStatus":"completed"}', 'https://cdn.example/b.jpg')`, work); err != nil {
 		t.Fatal(err)
 	}
 	reviews := reviewsmodule.New(reviewsmodule.Dependencies{Pool: pool, Auth: auth, Users: users})
@@ -202,12 +202,23 @@ func TestListsHTTPIntegration(t *testing.T) {
 	tiers, _ := json.Marshal(tpl.Tiers)
 	save := func(token string, revision int, status int) *httptest.ResponseRecorder {
 		body := `{"revision":` + itoa(revision) + `,"title":"Сэйнэн","description":"","tiers":` + string(tiers) +
-			`,"items":[{"mediaObjectId":"` + work.String() + `"}]}`
+			`,"items":[{"mediaObjectType":"manga","mediaObjectId":"` + work.String() + `"}]}`
 		return check("PUT", tplPath, token, body, status)
 	}
 	save("bob", 1, 404)
+	// A catalog item needs both parts of its key; the template is left untouched.
+	half := func(item, field string) {
+		t.Helper()
+		body := `{"revision":1,"title":"x","tiers":` + string(tiers) + `,"items":[` + item + `]}`
+		mustContain(check("PUT", tplPath, "alice", body, 422), `"field":"`+field+`"`)
+	}
+	half(`{"mediaObjectId":"`+work.String()+`"}`, "items.mediaObjectType")
+	half(`{"mediaObjectType":"manga"}`, "items.mediaObjectId")
+	half(`{"mediaObjectType":"anime","mediaObjectId":"`+work.String()+`"}`, "items.mediaObjectType")
+	half(`{"mediaObjectType":"movie","mediaObjectId":"`+work.String()+`"}`, "items.mediaObjectId")
 	check("DELETE", tplPath, "bob", "", 404)
 	rec = save("alice", 1, 200)
+	mustContain(rec, `"mediaObjectType":"manga"`, `"mediaObjectId":"`+work.String()+`"`, `"mediaType":"manga"`)
 	decode(rec, &tpl)
 	if tpl.Revision != 2 || len(tpl.Items) != 1 {
 		t.Fatalf("saved template = %+v", tpl)

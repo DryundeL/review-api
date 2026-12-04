@@ -161,7 +161,7 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	var tpl listsObject
 	decode(check("POST", "/list-templates", "alice", `{"typeCode":"manga","format":"ranked","title":"Сэйнэн"}`, 201), &tpl)
 	decode(check("PUT", "/list-templates/"+tpl.ID, "alice",
-		`{"revision":1,"title":"Сэйнэн","tiers":[],"items":[{"mediaObjectId":"`+work.String()+`"}]}`, 200), &tpl)
+		`{"revision":1,"title":"Сэйнэн","tiers":[],"items":[{"mediaObjectType":"manga","mediaObjectId":"`+work.String()+`"}]}`, 200), &tpl)
 	check("POST", "/list-templates/"+tpl.ID+"/publish", "alice", `{"revision":2}`, 200)
 	var res listsObject
 	decode(check("POST", "/list-templates/"+tpl.ID+"/results", "bob", "", 201), &res)

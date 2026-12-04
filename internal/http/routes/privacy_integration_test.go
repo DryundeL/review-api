@@ -304,11 +304,11 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 	check("GET", "/reviews/"+review.String(), "", "", 200)
 	check("GET", "/reviews/"+draft.String(), "", "", 404)
 	check("GET", "/reviews/"+draft.String(), "owner", "", 404)
-	rec = check("GET", "/reviews/draft?mediaObjectId="+draftMedia.String(), "owner", "", 200)
+	rec = check("GET", "/reviews/draft?mediaObjectType=movie&mediaObjectId="+draftMedia.String(), "owner", "", 200)
 	if !strings.Contains(rec.Body.String(), draft.String()) || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("own draft=%s", rec.Body.String())
 	}
-	check("GET", "/reviews/draft?mediaObjectId="+draftMedia.String(), "follower", "", 404)
+	check("GET", "/reviews/draft?mediaObjectType=movie&mediaObjectId="+draftMedia.String(), "follower", "", 404)
 	rec = check("GET", "/feed", "", "", 200)
 	if !strings.Contains(rec.Body.String(), review.String()) || strings.Contains(rec.Body.String(), draft.String()) {
 		t.Fatal("feed visibility incorrect")

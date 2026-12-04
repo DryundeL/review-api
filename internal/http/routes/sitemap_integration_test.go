@@ -66,12 +66,12 @@ func TestSitemapIntegration(t *testing.T) {
 	}
 	exec(`INSERT INTO user_settings (user_id, language, is_profile_private) VALUES ($1,'en',false),($2,'en',true),($3,'en',false)`, id(1), id(2), id(4))
 	for i := 11; i <= 15; i++ {
-		exec(`INSERT INTO media_objects (id,title,type,info) VALUES ($1,'Work','movie','{"releaseStatus":"completed"}')`, id(i))
+		exec(`INSERT INTO movies (id,title,info) VALUES ($1,'Work','{"releaseStatus":"completed"}')`, id(i))
 	}
-	exec(`INSERT INTO reviews (id,author_id,media_object_id,title,rating,status) VALUES
-		($1,$4,$6,'Published',8,'published'),
-		($2,$4,$7,'Draft',8,'draft'),
-		($3,$5,$6,'Published by private author',8,'published')`, id(21), id(22), id(23), id(1), id(2), id(11), id(12))
+	exec(`INSERT INTO reviews (id,author_id,reviewable_type,reviewable_id,title,rating,status) VALUES
+		($1,$4,'movie',$6,'Published',8,'published'),
+		($2,$4,'movie',$7,'Draft',8,'draft'),
+		($3,$5,'movie',$6,'Published by private author',8,'published')`, id(21), id(22), id(23), id(1), id(2), id(11), id(12))
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
 	SetupAPIRoutes(e, APIModules{Sitemap: sitemap.New(sitemap.Dependencies{Pool: pool})}, APIOptions{})

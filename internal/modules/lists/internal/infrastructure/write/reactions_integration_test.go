@@ -22,8 +22,8 @@ import (
 func publishedResult(t *testing.T, ctx context.Context, pool *pgxpool.Pool, author, fan uuid.UUID) (templateID, resultID uuid.UUID) {
 	t.Helper()
 	work := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO media_objects (id, title, type, info, poster_url)
-		VALUES ($1, 'Halo', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, work); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO games (id, title, info, poster_url)
+		VALUES ($1, 'Halo', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, work); err != nil {
 		t.Fatal(err)
 	}
 	repo := write.NewRepository(pool)
@@ -35,7 +35,7 @@ func publishedResult(t *testing.T, ctx context.Context, pool *pgxpool.Pool, auth
 		t.Fatal(err)
 	}
 	tpl, err = command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx).Handle(ctx, tpl.ID, author,
-		command.SaveTemplateInput{Revision: 1, Title: "Игры", Tiers: []command.TierInput{}, Items: []command.ItemInput{{MediaObjectID: &work}}})
+		command.SaveTemplateInput{Revision: 1, Title: "Игры", Tiers: []command.TierInput{}, Items: []command.ItemInput{{MediaObject: workKey("game", work)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

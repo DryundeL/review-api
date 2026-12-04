@@ -32,9 +32,9 @@ func TestResultCommandsIntegration(t *testing.T) {
 	author, fan, guest := uuid.New(), uuid.New(), uuid.New()
 	exec(`INSERT INTO users (id, telegram_id, first_name, username) VALUES ($1, 1, 'Ann', 'ann'), ($2, 2, 'Fan', 'fan'), ($3, 3, 'Guest', NULL)`, author, fan, guest)
 	halo, doom := uuid.New(), uuid.New()
-	exec(`INSERT INTO media_objects (id, title, type, info, poster_url) VALUES
-		($1, 'Halo', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg'),
-		($2, 'Doom', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/doom.jpg')`, halo, doom)
+	exec(`INSERT INTO games (id, title, info, poster_url) VALUES
+		($1, 'Halo', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg'),
+		($2, 'Doom', '{"releaseStatus":"completed"}', 'https://cdn.example/doom.jpg')`, halo, doom)
 
 	repo := write.NewRepository(pool)
 	tx := transaction.NewPgxManager(pool)
@@ -58,7 +58,7 @@ func TestResultCommandsIntegration(t *testing.T) {
 	}
 	tpl, err = saveTpl.Handle(ctx, tpl.ID, author, command.SaveTemplateInput{
 		Revision: 1, Title: "Игры", Tiers: tiers[:2],
-		Items: []command.ItemInput{{MediaObjectID: &halo}, {MediaObjectID: &doom}},
+		Items: []command.ItemInput{{MediaObject: workKey("game", halo)}, {MediaObject: workKey("game", doom)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,6 @@ func TestResultCommandsIntegration(t *testing.T) {
 	if tpl, err = stateTpl.Publish(ctx, tpl.ID, author, tpl.Revision, ""); err != nil {
 		t.Fatal(err)
 	}
-
 	// Concurrent creates on one revision share a single snapshot.
 	var (
 		wg  sync.WaitGroup
@@ -95,6 +94,17 @@ func TestResultCommandsIntegration(t *testing.T) {
 	}
 	if len(ids) != 4 || versions != 1 {
 		t.Fatalf("results %d, versions %d", len(ids), versions)
+	}
+	// The snapshot of the published revision copies the (type, id) pair of every catalog item into the version.
+	var copied int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM list_template_version_items vi
+		JOIN list_template_versions v ON v.id = vi.version_id
+		WHERE v.template_id = $1 AND vi.reviewable_type = 'game' AND vi.reviewable_id = ANY($2::uuid[])`,
+		tpl.ID, []uuid.UUID{halo, doom}).Scan(&copied); err != nil {
+		t.Fatal(err)
+	}
+	if copied != 2 {
+		t.Fatalf("version items with the catalog pair: %d", copied)
 	}
 	resID := ids[0]
 	s, a := tpl.Tiers[0].ID, tpl.Tiers[1].ID
@@ -157,9 +167,21 @@ func TestResultCommandsIntegration(t *testing.T) {
 	}
 
 	// Removing a work from the catalog keeps the snapshot data.
-	exec(`DELETE FROM media_objects WHERE id = $1`, doom)
-	if view, _, err = get.Handle(ctx, resID, fan); err != nil || view.Snapshot.Items[1].Title != "Doom" || view.Snapshot.Items[1].MediaObjectID != nil {
+	exec(`DELETE FROM games WHERE id = $1`, doom)
+	if view, _, err = get.Handle(ctx, resID, fan); err != nil || view.Snapshot.Items[1].Title != "Doom" || view.Snapshot.Items[1].MediaObject != nil ||
+		view.Snapshot.Items[1].MediaType != "" || view.Snapshot.Items[0].MediaObject == nil {
 		t.Fatalf("after catalog delete: %+v %v", view.Snapshot.Items, err)
+	}
+	// The version row loses the pair and keeps the title and image.
+	var linked, kept int
+	if err := pool.QueryRow(ctx, `SELECT
+		COUNT(*) FILTER (WHERE reviewable_type IS NOT NULL OR reviewable_id IS NOT NULL),
+		COUNT(*) FILTER (WHERE image_url = 'https://cdn.example/doom.jpg')
+		FROM list_template_version_items WHERE item_id = $1`, doomItem).Scan(&linked, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if linked != 0 || kept != 1 {
+		t.Fatalf("version item after catalog delete: linked %d, kept %d", linked, kept)
 	}
 
 	// The template is unpublished and deleted: the draft can still be published and is public.

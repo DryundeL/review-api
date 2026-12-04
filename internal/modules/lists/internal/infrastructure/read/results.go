@@ -63,17 +63,26 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 		return ports.ResultView{}, fmt.Errorf("read list version tiers: %w", err)
 	}
 	rows, err = r.pool.Query(ctx, `
-		SELECT vi.item_id, vi.title, vi.media_object_id, vi.image_url, COALESCE(mo.type::text, '')
-		FROM list_template_version_items vi
-		LEFT JOIN media_objects mo ON mo.id = vi.media_object_id
-		WHERE vi.version_id = $1 ORDER BY vi.position`, res.VersionID)
+		SELECT item_id, title, reviewable_type, reviewable_id, image_url
+		FROM list_template_version_items
+		WHERE version_id = $1 ORDER BY position`, res.VersionID)
 	if err != nil {
 		return ports.ResultView{}, fmt.Errorf("read list version items: %w", err)
 	}
 	snap.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Item, error) {
-		var it domain.Item
-		err := row.Scan(&it.ID, &it.Title, &it.MediaObjectID, &it.ImageURL, &it.MediaType)
-		return it, err
+		var (
+			it       domain.Item
+			workType *string
+			workID   *uuid.UUID
+		)
+		if err := row.Scan(&it.ID, &it.Title, &workType, &workID, &it.ImageURL); err != nil {
+			return it, err
+		}
+		it.MediaObject = domain.CatalogKey(workType, workID)
+		if it.MediaObject != nil {
+			it.MediaType = it.MediaObject.Type
+		}
+		return it, nil
 	})
 	if err != nil {
 		return ports.ResultView{}, fmt.Errorf("read list version items: %w", err)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/lists/contract"
 	"review-api/internal/modules/lists/internal/application/ports"
 	"review-api/internal/modules/lists/internal/domain"
@@ -21,14 +22,14 @@ type TierInput struct {
 	Color string
 }
 
-// ItemInput without ID is a new item: a catalog work (MediaObjectID) or a manual one.
+// ItemInput without ID is a new item: a catalog work (MediaObject) or a manual one.
 // An ID must belong to the template; its catalog link cannot change. ImageID is an upload
 // of the author or the image the item already has; nil keeps the current image.
 type ItemInput struct {
-	ID            *uuid.UUID
-	MediaObjectID *uuid.UUID
-	ImageID       *uuid.UUID
-	Title         string
+	ID          *uuid.UUID
+	MediaObject *catalogcontract.Key
+	ImageID     *uuid.UUID
+	Title       string
 }
 
 // SaveTemplateInput is a full replacement. Nil TypeCode or Format keeps the current value.
@@ -101,30 +102,36 @@ func (h *SaveTemplateHandler) Handle(ctx context.Context, id, authorID uuid.UUID
 	return saved, nil
 }
 
-func (h *SaveTemplateHandler) newWorks(ctx context.Context, items []ItemInput) (map[uuid.UUID]ports.CatalogWork, error) {
-	works := make(map[uuid.UUID]ports.CatalogWork)
+func (h *SaveTemplateHandler) newWorks(ctx context.Context, items []ItemInput) (map[catalogcontract.Key]ports.CatalogWork, error) {
+	works := make(map[catalogcontract.Key]ports.CatalogWork)
 	for i, item := range items {
-		if item.ID != nil || item.MediaObjectID == nil {
+		if item.ID != nil || item.MediaObject == nil {
 			continue
 		}
-		workID := *item.MediaObjectID
-		if _, ok := works[workID]; ok {
+		key := *item.MediaObject
+		if !catalogcontract.IsType(key.Type) {
+			return nil, contract.FieldAt("items.mediaObjectType", i, contract.ReasonInvalid)
+		}
+		if key.ID == uuid.Nil {
+			return nil, contract.FieldAt("items.mediaObjectId", i, contract.ReasonInvalid)
+		}
+		if _, ok := works[key]; ok {
 			continue // the domain reports the duplicate
 		}
-		work, err := h.catalog.Work(ctx, workID)
+		work, err := h.catalog.Work(ctx, key)
 		if errors.Is(err, contract.ErrNotFound) {
 			return nil, contract.FieldAt("items.mediaObjectId", i, contract.ReasonInvalid)
 		}
 		if err != nil {
 			return nil, err
 		}
-		works[workID] = work
+		works[key] = work
 	}
 	return works, nil
 }
 
 // content resolves the request against the stored template: new ids, catalog data and image URLs.
-func (h *SaveTemplateHandler) content(ctx context.Context, tpl domain.Template, in SaveTemplateInput, works map[uuid.UUID]ports.CatalogWork) (domain.TemplateContent, error) {
+func (h *SaveTemplateHandler) content(ctx context.Context, tpl domain.Template, in SaveTemplateInput, works map[catalogcontract.Key]ports.CatalogWork) (domain.TemplateContent, error) {
 	c := domain.TemplateContent{TypeCode: tpl.TypeCode, Format: tpl.Format, Title: in.Title, Description: in.Description}
 	if in.TypeCode != nil {
 		c.TypeCode = strings.TrimSpace(*in.TypeCode)
@@ -181,7 +188,7 @@ func resolveTiers(current []domain.Tier, in []TierInput) ([]domain.Tier, error) 
 }
 
 // resolveItems returns the items and, for each item index, the upload that still has to be attached.
-func resolveItems(current []domain.Item, in []ItemInput, works map[uuid.UUID]ports.CatalogWork) ([]domain.Item, map[int]uuid.UUID, error) {
+func resolveItems(current []domain.Item, in []ItemInput, works map[catalogcontract.Key]ports.CatalogWork) ([]domain.Item, map[int]uuid.UUID, error) {
 	known := make(map[uuid.UUID]domain.Item, len(current))
 	for _, it := range current {
 		known[it.ID] = it
@@ -195,17 +202,17 @@ func resolveItems(current []domain.Item, in []ItemInput, works map[uuid.UUID]por
 			if !ok {
 				return nil, nil, contract.FieldAt("items.id", i, contract.ReasonInvalid)
 			}
-			if req.MediaObjectID != nil && (prev.MediaObjectID == nil || *prev.MediaObjectID != *req.MediaObjectID) {
+			if req.MediaObject != nil && (prev.MediaObject == nil || *prev.MediaObject != *req.MediaObject) {
 				return nil, nil, contract.FieldAt("items.mediaObjectId", i, contract.ReasonImmutable)
 			}
 			item = prev
 			item.Title = req.Title
 		} else {
 			item = domain.Item{ID: uuid.New(), Title: req.Title}
-			if req.MediaObjectID != nil {
-				work := works[*req.MediaObjectID]
-				id := work.ID
-				item.MediaObjectID = &id
+			if req.MediaObject != nil {
+				key := *req.MediaObject
+				work := works[key]
+				item.MediaObject = &key
 				item.ImageURL = work.PosterURL
 				if strings.TrimSpace(req.Title) == "" {
 					item.Title = work.Title
@@ -226,21 +233,21 @@ func resolveItems(current []domain.Item, in []ItemInput, works map[uuid.UUID]por
 
 // checkWorkTypes requires every catalog item to match the template type; a mixed template takes
 // any. Existing items are re-checked only when the type changes.
-func (h *SaveTemplateHandler) checkWorkTypes(ctx context.Context, typeCode string, items []domain.Item, works map[uuid.UUID]ports.CatalogWork, typeChanged bool) error {
+func (h *SaveTemplateHandler) checkWorkTypes(ctx context.Context, typeCode string, items []domain.Item, works map[catalogcontract.Key]ports.CatalogWork, typeChanged bool) error {
 	if typeCode == domain.TypeMixed {
 		return nil
 	}
 	for i, item := range items {
-		if item.MediaObjectID == nil {
+		if item.MediaObject == nil {
 			continue
 		}
-		work, isNew := works[*item.MediaObjectID]
+		work, isNew := works[*item.MediaObject]
 		if !isNew {
 			if !typeChanged {
 				continue
 			}
 			var err error
-			work, err = h.catalog.Work(ctx, *item.MediaObjectID)
+			work, err = h.catalog.Work(ctx, *item.MediaObject)
 			if errors.Is(err, contract.ErrNotFound) {
 				continue // removed from the catalog: the item is manual from now on
 			}

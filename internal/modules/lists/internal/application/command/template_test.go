@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/lists/contract"
 	"review-api/internal/modules/lists/internal/application/ports"
 	"review-api/internal/modules/lists/internal/domain"
@@ -65,10 +66,10 @@ func (m *memTemplates) SoftDeleteTemplate(_ context.Context, id uuid.UUID) error
 	return nil
 }
 
-type fakeCatalog map[uuid.UUID]ports.CatalogWork
+type fakeCatalog map[catalogcontract.Key]ports.CatalogWork
 
-func (f fakeCatalog) Work(_ context.Context, id uuid.UUID) (ports.CatalogWork, error) {
-	w, ok := f[id]
+func (f fakeCatalog) Work(_ context.Context, key catalogcontract.Key) (ports.CatalogWork, error) {
+	w, ok := f[key]
 	if !ok {
 		return ports.CatalogWork{}, contract.ErrNotFound
 	}
@@ -111,18 +112,20 @@ type fixture struct {
 	state   *TemplateStateHandler
 	copy    *CopyTemplateHandler
 	author  uuid.UUID
-	halo    uuid.UUID // a game
-	dune    uuid.UUID // a movie
+	halo    catalogcontract.Key // a game
+	dune    catalogcontract.Key // a movie
 }
 
 func newFixture(quota int) *fixture {
 	f := &fixture{
-		repo: newMem(), author: uuid.New(), halo: uuid.New(), dune: uuid.New(),
+		repo: newMem(), author: uuid.New(),
+		halo:   catalogcontract.Key{Type: "game", ID: uuid.New()},
+		dune:   catalogcontract.Key{Type: "movie", ID: uuid.New()},
 		images: &fakeImages{owner: map[uuid.UUID]uuid.UUID{}},
 	}
 	f.catalog = fakeCatalog{
-		f.halo: {ID: f.halo, Type: "game", Title: "Halo", PosterURL: "https://cdn.example/halo.jpg"},
-		f.dune: {ID: f.dune, Type: "movie", Title: "Dune", PosterURL: "https://cdn.example/dune.jpg"},
+		f.halo: {ID: f.halo.ID, Type: "game", Title: "Halo", PosterURL: "https://cdn.example/halo.jpg"},
+		f.dune: {ID: f.dune.ID, Type: "movie", Title: "Dune", PosterURL: "https://cdn.example/dune.jpg"},
 	}
 	types := fakeTypes{"game": true, "movie": true}
 	f.create = NewCreateTemplateHandler(f.repo, types, inlineTx{}, quota)
@@ -194,7 +197,7 @@ func TestSaveTemplateItems(t *testing.T) {
 	saved, err := f.save.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{
 		Revision: 1, Title: "Игры",
 		Items: []ItemInput{
-			{MediaObjectID: &f.halo},            // title and poster from the catalog
+			{MediaObject: &f.halo},              // title and poster from the catalog
 			{Title: "Своя игра", ImageID: &img}, // manual item with an upload
 		},
 	})
@@ -205,7 +208,7 @@ func TestSaveTemplateItems(t *testing.T) {
 		t.Fatalf("saved = %+v", saved)
 	}
 	halo, manual := saved.Items[0], saved.Items[1]
-	if halo.Title != "Halo" || halo.ImageURL != "https://cdn.example/halo.jpg" || halo.ImageID != nil || *halo.MediaObjectID != f.halo {
+	if halo.Title != "Halo" || halo.ImageURL != "https://cdn.example/halo.jpg" || halo.ImageID != nil || *halo.MediaObject != f.halo {
 		t.Fatalf("catalog item = %+v", halo)
 	}
 	if manual.ImageID == nil || *manual.ImageID != img || manual.ImageURL == "" {
@@ -224,7 +227,7 @@ func TestSaveTemplateItems(t *testing.T) {
 	if len(f.images.attached) != 0 {
 		t.Fatalf("attached again: %v", f.images.attached)
 	}
-	if saved.Items[0].ID != manual.ID || saved.Items[1].Title != "Halo 1" || saved.Items[1].MediaObjectID == nil {
+	if saved.Items[0].ID != manual.ID || saved.Items[1].Title != "Halo 1" || saved.Items[1].MediaObject == nil {
 		t.Fatalf("reordered = %+v", saved.Items)
 	}
 
@@ -234,10 +237,11 @@ func TestSaveTemplateItems(t *testing.T) {
 		reason string
 	}{
 		"unknown item id":     {[]ItemInput{{ID: ptr(uuid.New()), Title: "x"}}, "items.id", contract.ReasonInvalid},
-		"relink catalog item": {[]ItemInput{{ID: &halo.ID, MediaObjectID: &f.dune}}, "items.mediaObjectId", contract.ReasonImmutable},
-		"unknown work":        {[]ItemInput{{MediaObjectID: ptr(uuid.New())}}, "items.mediaObjectId", contract.ReasonInvalid},
-		"work of other type":  {[]ItemInput{{MediaObjectID: &f.dune}}, "items.mediaObjectId", contract.ReasonMismatch},
-		"same work twice":     {[]ItemInput{{ID: &halo.ID}, {MediaObjectID: &f.halo}}, "items.mediaObjectId", contract.ReasonDuplicate},
+		"relink catalog item": {[]ItemInput{{ID: &halo.ID, MediaObject: &f.dune}}, "items.mediaObjectId", contract.ReasonImmutable},
+		"unknown work":        {[]ItemInput{{MediaObject: &catalogcontract.Key{Type: "game", ID: uuid.New()}}}, "items.mediaObjectId", contract.ReasonInvalid},
+		"id under other type": {[]ItemInput{{MediaObject: &catalogcontract.Key{Type: "movie", ID: f.halo.ID}}}, "items.mediaObjectId", contract.ReasonInvalid},
+		"work of other type":  {[]ItemInput{{MediaObject: &f.dune}}, "items.mediaObjectId", contract.ReasonMismatch},
+		"same work twice":     {[]ItemInput{{ID: &halo.ID}, {MediaObject: &f.halo}}, "items.mediaObjectId", contract.ReasonDuplicate},
 		"foreign upload":      {[]ItemInput{{Title: "x", ImageID: ptr(f.upload(uuid.New()))}}, "items.imageId", contract.ReasonInvalid},
 		"nil upload id":       {[]ItemInput{{Title: "x", ImageID: &uuid.Nil}}, "items.imageId", contract.ReasonInvalid},
 		"too many items":      {make([]ItemInput, domain.MaxItems+1), "items", contract.ReasonTooMany},
@@ -285,7 +289,7 @@ func TestSaveTemplateTiersAndType(t *testing.T) {
 	saved, err := f.save.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{
 		Revision: 1,
 		Tiers:    []TierInput{{ID: &s.ID, Name: "Топ", Color: s.Color}, {Name: "Новый", Color: "#000000"}},
-		Items:    []ItemInput{{MediaObjectID: &f.halo}},
+		Items:    []ItemInput{{MediaObject: &f.halo}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +319,7 @@ func TestTemplateStateAndRefresh(t *testing.T) {
 	f := newFixture(0)
 	ctx := context.Background()
 	tpl := f.draft(t, "ranked")
-	tpl, err := f.save.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{Revision: 1, Title: "Игры", Items: []ItemInput{{MediaObjectID: &f.halo, Title: "Мой Halo"}}})
+	tpl, err := f.save.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{Revision: 1, Title: "Игры", Items: []ItemInput{{MediaObject: &f.halo, Title: "Мой Halo"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +334,7 @@ func TestTemplateStateAndRefresh(t *testing.T) {
 		t.Fatalf("publish: %+v %v", tpl, err)
 	}
 
-	f.catalog[f.halo] = ports.CatalogWork{ID: f.halo, Type: "game", Title: "Halo: CE", PosterURL: "https://cdn.example/halo2.jpg"}
+	f.catalog[f.halo] = ports.CatalogWork{ID: f.halo.ID, Type: "game", Title: "Halo: CE", PosterURL: "https://cdn.example/halo2.jpg"}
 	tpl, err = f.state.RefreshItem(ctx, tpl.ID, item.ID, f.author, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -338,7 +342,7 @@ func TestTemplateStateAndRefresh(t *testing.T) {
 	if got := tpl.Items[0]; got.Title != "Halo: CE" || got.ImageURL != "https://cdn.example/halo2.jpg" || tpl.Revision != 3 {
 		t.Fatalf("refreshed = %+v rev %d", got, tpl.Revision)
 	}
-	f.catalog[f.halo] = ports.CatalogWork{ID: f.halo, Type: "game", Title: "Halo"}
+	f.catalog[f.halo] = ports.CatalogWork{ID: f.halo.ID, Type: "game", Title: "Halo"}
 	if tpl, err = f.state.RefreshItem(ctx, tpl.ID, item.ID, f.author, 3); err != nil || tpl.Items[0].ImageURL != "https://cdn.example/halo2.jpg" {
 		t.Fatalf("missing poster must keep the image: %v", err)
 	}
@@ -377,7 +381,7 @@ func TestMixedTemplate(t *testing.T) {
 	if err != nil || tpl.TypeCode != domain.TypeMixed {
 		t.Fatalf("create mixed = %+v, %v", tpl, err)
 	}
-	items := []ItemInput{{MediaObjectID: &f.halo}, {MediaObjectID: &f.dune}, {Title: "Пицца", ImageID: ptr(f.upload(f.author))}}
+	items := []ItemInput{{MediaObject: &f.halo}, {MediaObject: &f.dune}, {Title: "Пицца", ImageID: ptr(f.upload(f.author))}}
 	saved, err := f.save.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{Revision: tpl.Revision, Title: "Всё подряд", Items: items})
 	if err != nil || len(saved.Items) != 3 {
 		t.Fatalf("save mixed = %+v, %v", saved, err)
@@ -393,7 +397,7 @@ func TestMixedTemplate(t *testing.T) {
 	// A typed draft may become mixed and then take a work of another type.
 	game := f.draft(t, "ranked")
 	if _, err := f.save.Handle(ctx, game.ID, f.author, SaveTemplateInput{
-		Revision: game.Revision, TypeCode: ptr(domain.TypeMixed), Title: "Смесь", Items: []ItemInput{{MediaObjectID: &f.dune}},
+		Revision: game.Revision, TypeCode: ptr(domain.TypeMixed), Title: "Смесь", Items: []ItemInput{{MediaObject: &f.dune}},
 	}); err != nil {
 		t.Fatalf("typed → mixed: %v", err)
 	}

@@ -30,9 +30,8 @@ func TestMixedTemplateIntegration(t *testing.T) {
 	author, fan := uuid.New(), uuid.New()
 	exec(`INSERT INTO users (id, telegram_id, first_name, username) VALUES ($1, 1, 'Ann', 'ann'), ($2, 2, 'Fan', 'fan')`, author, fan)
 	halo, dune := uuid.New(), uuid.New()
-	exec(`INSERT INTO media_objects (id, title, type, info, poster_url) VALUES
-		($1, 'Halo', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg'),
-		($2, 'Dune', 'movie', '{"releaseStatus":"completed"}', 'https://cdn.example/dune.jpg')`, halo, dune)
+	exec(`INSERT INTO games (id, title, info, poster_url) VALUES ($1, 'Halo', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, halo)
+	exec(`INSERT INTO movies (id, title, info, poster_url) VALUES ($1, 'Dune', '{"releaseStatus":"completed"}', 'https://cdn.example/dune.jpg')`, dune)
 
 	repo := write.NewRepository(pool)
 	reader := read.NewRepository(pool)
@@ -47,7 +46,7 @@ func TestMixedTemplateIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	tpl, err = command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx).Handle(ctx, tpl.ID, author,
-		command.SaveTemplateInput{Revision: 1, Title: "Всё подряд", Items: []command.ItemInput{{MediaObjectID: &halo}, {MediaObjectID: &dune}}})
+		command.SaveTemplateInput{Revision: 1, Title: "Всё подряд", Items: []command.ItemInput{{MediaObject: workKey("game", halo)}, {MediaObject: workKey("movie", dune)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +106,18 @@ func TestMixedTemplateIntegration(t *testing.T) {
 	}
 
 	// A work removed from the catalog leaves the item without a media type.
-	exec(`DELETE FROM media_objects WHERE id = $1`, dune)
+	exec(`DELETE FROM movies WHERE id = $1`, dune)
+	// The working item loses the pair and keeps its title and image.
+	var title, imageURL string
+	var workType *string
+	var workID *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT title, COALESCE(image_url, ''), reviewable_type, reviewable_id
+		FROM list_template_items WHERE id = $1`, tpl.Items[1].ID).Scan(&title, &imageURL, &workType, &workID); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Dune" || imageURL != "https://cdn.example/dune.jpg" || workType != nil || workID != nil {
+		t.Fatalf("working item after catalog delete: %q %q %v %v", title, imageURL, workType, workID)
+	}
 	rv, _, err = get.Handle(ctx, res.ID, uuid.Nil)
 	if err != nil || len(rv.Snapshot.Items) != 2 || rv.Snapshot.Items[1].MediaType != "" || rv.Snapshot.Items[0].MediaType != "game" {
 		t.Fatalf("result after catalog delete = %+v, %v", rv.Snapshot.Items, err)

@@ -74,10 +74,10 @@ func (h *TemplateStateHandler) RefreshItem(ctx context.Context, id, itemID, auth
 		if i < 0 {
 			return false, contract.ErrNotFound
 		}
-		if c.Items[i].MediaObjectID == nil {
+		if c.Items[i].MediaObject == nil {
 			return false, contract.ErrConflict
 		}
-		work, err := h.catalog.Work(txCtx, *c.Items[i].MediaObjectID)
+		work, err := h.catalog.Work(txCtx, *c.Items[i].MediaObject)
 		if errors.Is(err, contract.ErrNotFound) {
 			return false, contract.ErrConflict
 		}

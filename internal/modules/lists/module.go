@@ -34,7 +34,7 @@ type UserResolver interface {
 
 // CatalogLookup is the catalog module.
 type CatalogLookup interface {
-	MediaObjectRef(ctx context.Context, id uuid.UUID) (catalogcontract.MediaObjectRef, error)
+	MediaObjectRef(ctx context.Context, key catalogcontract.Key) (catalogcontract.MediaObjectRef, error)
 }
 
 // ImageAttacher is the media module.
@@ -141,11 +141,11 @@ func (l reportLimiter) Allow(ctx context.Context, userID uuid.UUID) (bool, error
 
 type catalogAdapter struct{ catalog CatalogLookup }
 
-func (a catalogAdapter) Work(ctx context.Context, id uuid.UUID) (ports.CatalogWork, error) {
+func (a catalogAdapter) Work(ctx context.Context, key catalogcontract.Key) (ports.CatalogWork, error) {
 	if a.catalog == nil {
 		return ports.CatalogWork{}, contract.ErrInvalid
 	}
-	ref, err := a.catalog.MediaObjectRef(ctx, id)
+	ref, err := a.catalog.MediaObjectRef(ctx, key)
 	if errors.Is(err, catalogcontract.ErrNotFound) {
 		return ports.CatalogWork{}, contract.ErrNotFound
 	}

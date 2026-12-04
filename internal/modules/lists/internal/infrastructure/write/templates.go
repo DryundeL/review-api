@@ -107,15 +107,22 @@ func (r *Repository) tiers(ctx context.Context, templateID uuid.UUID) ([]domain.
 
 func (r *Repository) items(ctx context.Context, templateID uuid.UUID) ([]domain.Item, error) {
 	rows, err := r.query(ctx, `
-		SELECT id, title, media_object_id, image_id, COALESCE(image_url, '')
+		SELECT id, title, reviewable_type, reviewable_id, image_id, COALESCE(image_url, '')
 		FROM list_template_items WHERE template_id = $1 ORDER BY position`, templateID)
 	if err != nil {
 		return nil, fmt.Errorf("list template items: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Item, error) {
-		var it domain.Item
-		err := row.Scan(&it.ID, &it.Title, &it.MediaObjectID, &it.ImageID, &it.ImageURL)
-		return it, err
+		var (
+			it       domain.Item
+			workType *string
+			workID   *uuid.UUID
+		)
+		if err := row.Scan(&it.ID, &it.Title, &workType, &workID, &it.ImageID, &it.ImageURL); err != nil {
+			return it, err
+		}
+		it.MediaObject = domain.CatalogKey(workType, workID)
+		return it, nil
 	})
 }
 
@@ -166,19 +173,25 @@ func (r *Repository) insertContent(ctx context.Context, t domain.Template) error
 	}
 	n := len(t.Items)
 	ids, titles := make([]uuid.UUID, n), make([]string, n)
-	works, images, urls := make([]*uuid.UUID, n), make([]*uuid.UUID, n), make([]*string, n)
+	workTypes, workIDs := make([]*string, n), make([]*uuid.UUID, n)
+	images, urls := make([]*uuid.UUID, n), make([]*string, n)
 	for i, it := range t.Items {
-		ids[i], titles[i], works[i], images[i] = it.ID, it.Title, it.MediaObjectID, it.ImageID
+		ids[i], titles[i], images[i] = it.ID, it.Title, it.ImageID
+		if it.MediaObject != nil {
+			workType, workID := it.MediaObject.Type, it.MediaObject.ID
+			workTypes[i], workIDs[i] = &workType, &workID
+		}
 		if it.ImageURL != "" {
 			url := it.ImageURL
 			urls[i] = &url
 		}
 	}
 	const q = `
-		INSERT INTO list_template_items (template_id, id, position, title, media_object_id, image_id, image_url)
-		SELECT $1, x.id, x.ord - 1, x.title, x.work, x.image, x.url
-		FROM unnest($2::uuid[], $3::text[], $4::uuid[], $5::uuid[], $6::text[]) WITH ORDINALITY AS x(id, title, work, image, url, ord)`
-	if _, err := r.exec(ctx, q, t.ID, ids, titles, works, images, urls); err != nil {
+		INSERT INTO list_template_items (template_id, id, position, title, reviewable_type, reviewable_id, image_id, image_url)
+		SELECT $1, x.id, x.ord - 1, x.title, x.work_type, x.work_id, x.image, x.url
+		FROM unnest($2::uuid[], $3::text[], $4::text[], $5::uuid[], $6::uuid[], $7::text[])
+			WITH ORDINALITY AS x(id, title, work_type, work_id, image, url, ord)`
+	if _, err := r.exec(ctx, q, t.ID, ids, titles, workTypes, workIDs, images, urls); err != nil {
 		return mapTemplateError(err)
 	}
 	return nil
@@ -232,8 +245,10 @@ func mapTemplateError(err error) error {
 	switch pgErr.Code {
 	case "23503":
 		switch pgErr.ConstraintName {
-		case "list_template_items_media_object_id_fkey":
+		case "list_template_items_reviewable_fkey":
 			return contract.Field("items.mediaObjectId", contract.ReasonInvalid)
+		case "list_template_items_reviewable_type_fkey":
+			return contract.Field("items.mediaObjectType", contract.ReasonInvalid)
 		case "list_template_items_image_id_fkey":
 			return contract.Field("items.imageId", contract.ReasonInvalid)
 		case "list_templates_type_code_fkey":
@@ -241,7 +256,7 @@ func mapTemplateError(err error) error {
 		}
 		return fmt.Errorf("%w: %s", contract.ErrInvalid, pgErr.ConstraintName)
 	case "23505":
-		if pgErr.ConstraintName == "list_template_items_work_uidx" {
+		if pgErr.ConstraintName == "list_template_items_reviewable_uidx" {
 			return contract.Field("items.mediaObjectId", contract.ReasonDuplicate)
 		}
 		return contract.ErrConflict

@@ -37,7 +37,7 @@ func TestModerationIntegration(t *testing.T) {
 	author, fan, critic := uuid.New(), uuid.New(), uuid.New()
 	exec(`INSERT INTO users (id, telegram_id, first_name, username) VALUES ($1, 1, 'Ann', 'ann'), ($2, 2, 'Fan', 'fan'), ($3, 3, 'Critic', 'critic')`, author, fan, critic)
 	halo := uuid.New()
-	exec(`INSERT INTO media_objects (id, title, type, info, poster_url) VALUES ($1, 'Halo', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, halo)
+	exec(`INSERT INTO games (id, title, info, poster_url) VALUES ($1, 'Halo', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, halo)
 
 	repo := write.NewRepository(pool)
 	reader := read.NewRepository(pool)
@@ -58,7 +58,7 @@ func TestModerationIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl, err = saveTpl.Handle(ctx, tpl.ID, author, command.SaveTemplateInput{Revision: 1, Title: "Игры", Items: []command.ItemInput{{MediaObjectID: &halo}}}); err != nil {
+	if tpl, err = saveTpl.Handle(ctx, tpl.ID, author, command.SaveTemplateInput{Revision: 1, Title: "Игры", Items: []command.ItemInput{{MediaObject: workKey("game", halo)}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reports.Create(ctx, ports.TargetTemplate, tpl.ID, fan, "spam"); !errors.Is(err, contract.ErrNotFound) {

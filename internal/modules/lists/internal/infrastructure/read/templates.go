@@ -60,17 +60,26 @@ func (r *Repository) Template(ctx context.Context, id uuid.UUID) (ports.Template
 		return ports.TemplateView{}, fmt.Errorf("read list template tiers: %w", err)
 	}
 	rows, err = r.pool.Query(ctx, `
-		SELECT i.id, i.title, i.media_object_id, i.image_id, COALESCE(i.image_url, ''), COALESCE(mo.type::text, '')
-		FROM list_template_items i
-		LEFT JOIN media_objects mo ON mo.id = i.media_object_id
-		WHERE i.template_id = $1 ORDER BY i.position`, id)
+		SELECT id, title, reviewable_type, reviewable_id, image_id, COALESCE(image_url, '')
+		FROM list_template_items
+		WHERE template_id = $1 ORDER BY position`, id)
 	if err != nil {
 		return ports.TemplateView{}, fmt.Errorf("read list template items: %w", err)
 	}
 	t.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Item, error) {
-		var it domain.Item
-		err := row.Scan(&it.ID, &it.Title, &it.MediaObjectID, &it.ImageID, &it.ImageURL, &it.MediaType)
-		return it, err
+		var (
+			it       domain.Item
+			workType *string
+			workID   *uuid.UUID
+		)
+		if err := row.Scan(&it.ID, &it.Title, &workType, &workID, &it.ImageID, &it.ImageURL); err != nil {
+			return it, err
+		}
+		it.MediaObject = domain.CatalogKey(workType, workID)
+		if it.MediaObject != nil {
+			it.MediaType = it.MediaObject.Type
+		}
+		return it, nil
 	})
 	if err != nil {
 		return ports.TemplateView{}, fmt.Errorf("read list template items: %w", err)

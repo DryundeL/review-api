@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/lists/contract"
 )
 
@@ -147,15 +148,24 @@ func TestTemplateItems(t *testing.T) {
 	tpl := newDraft(t, FormatCollection)
 	work := uuid.New()
 	a, b := manual("Same"), manual("Same")
-	catalogA := Item{ID: uuid.New(), Title: "Halo", MediaObjectID: &work, ImageURL: "https://cdn.example/halo.jpg"}
-	catalogB := Item{ID: uuid.New(), Title: "Halo", MediaObjectID: &work, ImageURL: "https://cdn.example/halo.jpg"}
+	catalogA := Item{ID: uuid.New(), Title: "Halo", MediaObject: &catalogcontract.Key{Type: "game", ID: work}, ImageURL: "https://cdn.example/halo.jpg"}
+	catalogB := Item{ID: uuid.New(), Title: "Halo", MediaObject: &catalogcontract.Key{Type: "game", ID: work}, ImageURL: "https://cdn.example/halo.jpg"}
+	// The same UUID in another type table is a different work.
+	otherType := Item{ID: uuid.New(), Title: "Halo", MediaObject: &catalogcontract.Key{Type: "movie", ID: work}, ImageURL: "https://cdn.example/halo.jpg"}
 	content := func(items ...Item) TemplateContent {
 		return TemplateContent{TypeCode: "game", Format: FormatCollection, Items: items}
 	}
 	if err := tpl.Replace(content(a, b, catalogA)); err != nil {
 		t.Fatalf("manual items with equal titles must be allowed: %v", err)
 	}
+	if err := tpl.Replace(content(catalogA, otherType)); err != nil {
+		t.Fatalf("equal ids of different types are different works: %v", err)
+	}
 	wantField(t, tpl.Replace(content(catalogA, catalogB)), "items.mediaObjectId", contract.ReasonDuplicate)
+	nilID := Item{ID: uuid.New(), Title: "X", MediaObject: &catalogcontract.Key{Type: "game"}}
+	wantField(t, tpl.Replace(content(nilID)), "items.mediaObjectId", contract.ReasonInvalid)
+	badType := Item{ID: uuid.New(), Title: "X", MediaObject: &catalogcontract.Key{Type: "nope", ID: uuid.New()}}
+	wantField(t, tpl.Replace(content(badType)), "items.mediaObjectType", contract.ReasonInvalid)
 	dupID := b
 	dupID.ID = a.ID
 	wantField(t, tpl.Replace(content(a, dupID)), "items.id", contract.ReasonDuplicate)
@@ -169,7 +179,7 @@ func TestTemplatePublishRules(t *testing.T) {
 	tpl := newDraft(t, FormatTiers)
 	wantField(t, tpl.Publish(VisibilityPublic, now), "items", contract.ReasonRequired)
 
-	noImage := Item{ID: uuid.New(), Title: "No poster", MediaObjectID: ptr(uuid.New())}
+	noImage := Item{ID: uuid.New(), Title: "No poster", MediaObject: &catalogcontract.Key{Type: "game", ID: uuid.New()}}
 	c := TemplateContent{TypeCode: "game", Format: FormatTiers, Title: "Игры", Tiers: tpl.Tiers, Items: []Item{noImage}}
 	if err := tpl.Replace(c); err != nil {
 		t.Fatalf("draft may contain incomplete items: %v", err)

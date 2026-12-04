@@ -29,10 +29,10 @@ func TestListQueriesIntegration(t *testing.T) {
 	author, fan := uuid.New(), uuid.New()
 	exec(`INSERT INTO users (id, telegram_id, first_name, username) VALUES ($1, 1, 'Ann', 'ann'), ($2, 2, 'Fan', 'fan')`, author, fan)
 	halo, doom, dune := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO media_objects (id, title, type, info, poster_url) VALUES
-		($1, 'Halo', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg'),
-		($2, 'Doom', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/doom.jpg'),
-		($3, 'Dune', 'movie', '{"releaseStatus":"completed"}', 'https://cdn.example/dune.jpg')`, halo, doom, dune)
+	exec(`INSERT INTO games (id, title, info, poster_url) VALUES
+		($1, 'Halo', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg'),
+		($2, 'Doom', '{"releaseStatus":"completed"}', 'https://cdn.example/doom.jpg')`, halo, doom)
+	exec(`INSERT INTO movies (id, title, info, poster_url) VALUES ($1, 'Dune', '{"releaseStatus":"completed"}', 'https://cdn.example/dune.jpg')`, dune)
 
 	repo := write.NewRepository(pool)
 	tx := transaction.NewPgxManager(pool)
@@ -58,7 +58,7 @@ func TestListQueriesIntegration(t *testing.T) {
 			in.Tiers = append(in.Tiers, command.TierInput{ID: &tier.ID, Name: tier.Name, Color: tier.Color})
 		}
 		for _, w := range works {
-			in.Items = append(in.Items, command.ItemInput{MediaObjectID: &w})
+			in.Items = append(in.Items, command.ItemInput{MediaObject: workKey(catalog[w].Type, w)})
 		}
 		if tpl, err = saveTpl.Handle(ctx, tpl.ID, author, in); err != nil {
 			t.Fatal(err)

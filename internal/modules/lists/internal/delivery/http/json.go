@@ -26,12 +26,13 @@ type tierJSON struct {
 }
 
 type itemJSON struct {
-	ID            string  `json:"id"`
-	Title         string  `json:"title"`
-	MediaObjectID *string `json:"mediaObjectId,omitempty"`
-	ImageURL      string  `json:"imageUrl,omitempty"`
-	ImageID       *string `json:"imageId,omitempty"` // author only
-	MediaType     string  `json:"mediaType,omitempty"`
+	ID              string  `json:"id"`
+	Title           string  `json:"title"`
+	MediaObjectType *string `json:"mediaObjectType,omitempty"`
+	MediaObjectID   *string `json:"mediaObjectId,omitempty"`
+	ImageURL        string  `json:"imageUrl,omitempty"`
+	ImageID         *string `json:"imageId,omitempty"` // author only
+	MediaType       string  `json:"mediaType,omitempty"`
 }
 
 // ownerJSON holds the fields only the author receives: guests never see drafts or revisions.
@@ -170,7 +171,11 @@ func tiersJSON(in []domain.Tier) []tierJSON {
 func itemsJSON(in []domain.Item, isOwner bool) []itemJSON {
 	out := make([]itemJSON, 0, len(in))
 	for _, it := range in {
-		j := itemJSON{ID: it.ID.String(), Title: it.Title, MediaObjectID: idPtrJSON(it.MediaObjectID), ImageURL: it.ImageURL, MediaType: it.MediaType}
+		j := itemJSON{ID: it.ID.String(), Title: it.Title, ImageURL: it.ImageURL, MediaType: it.MediaType}
+		if key := it.MediaObject; key != nil {
+			workType, workID := key.Type, key.ID.String()
+			j.MediaObjectType, j.MediaObjectID = &workType, &workID
+		}
 		if isOwner {
 			j.ImageID = idPtrJSON(it.ImageID)
 		}

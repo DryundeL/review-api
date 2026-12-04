@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/lists/internal/domain"
 )
 
@@ -145,9 +146,9 @@ type CatalogWork struct {
 	PosterURL string
 }
 
-// Catalog resolves catalog works. contract.ErrNotFound when the work does not exist.
+// Catalog resolves catalog works by type and id. contract.ErrNotFound when the work does not exist.
 type Catalog interface {
-	Work(ctx context.Context, id uuid.UUID) (CatalogWork, error)
+	Work(ctx context.Context, key catalogcontract.Key) (CatalogWork, error)
 }
 
 // Images attaches the author's uploads and returns their URLs by id. It must run in the

@@ -56,8 +56,8 @@ func (r *Repository) EnsureSnapshot(ctx context.Context, t domain.Template) (dom
 			return domain.Snapshot{}, fmt.Errorf("copy list template tiers: %w", err)
 		}
 		const copyItems = `
-			INSERT INTO list_template_version_items (version_id, item_id, position, title, media_object_id, image_url)
-			SELECT $1, id, position, title, media_object_id, image_url FROM list_template_items WHERE template_id = $2`
+			INSERT INTO list_template_version_items (version_id, item_id, position, title, reviewable_type, reviewable_id, image_url)
+			SELECT $1, id, position, title, reviewable_type, reviewable_id, image_url FROM list_template_items WHERE template_id = $2`
 		if _, err := r.exec(ctx, copyItems, versionID, t.ID); err != nil {
 			return domain.Snapshot{}, fmt.Errorf("copy list template items: %w", err)
 		}
@@ -90,15 +90,22 @@ func (r *Repository) Snapshot(ctx context.Context, versionID uuid.UUID) (domain.
 		return domain.Snapshot{}, fmt.Errorf("read list version tiers: %w", err)
 	}
 	rows, err = r.query(ctx, `
-		SELECT item_id, title, media_object_id, image_url FROM list_template_version_items
+		SELECT item_id, title, reviewable_type, reviewable_id, image_url FROM list_template_version_items
 		WHERE version_id = $1 ORDER BY position`, versionID)
 	if err != nil {
 		return domain.Snapshot{}, fmt.Errorf("read list version items: %w", err)
 	}
 	s.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Item, error) {
-		var it domain.Item
-		err := row.Scan(&it.ID, &it.Title, &it.MediaObjectID, &it.ImageURL)
-		return it, err
+		var (
+			it       domain.Item
+			workType *string
+			workID   *uuid.UUID
+		)
+		if err := row.Scan(&it.ID, &it.Title, &workType, &workID, &it.ImageURL); err != nil {
+			return it, err
+		}
+		it.MediaObject = domain.CatalogKey(workType, workID)
+		return it, nil
 	})
 	if err != nil {
 		return domain.Snapshot{}, fmt.Errorf("read list version items: %w", err)

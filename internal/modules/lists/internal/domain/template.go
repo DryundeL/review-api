@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/lists/contract"
 )
 
@@ -22,17 +23,26 @@ type Tier struct {
 	Color string // #rrggbb, lower case
 }
 
-// Item is a template element. Catalog items keep MediaObjectID; uploaded images keep ImageID.
+// Item is a template element. Catalog items keep MediaObject (type and id); uploaded images keep ImageID.
 // ImageURL is resolved by the application layer (upload URL or copied catalog poster).
 type Item struct {
-	ID            uuid.UUID
-	Title         string
-	MediaObjectID *uuid.UUID
-	ImageID       *uuid.UUID
-	ImageURL      string
+	ID          uuid.UUID
+	Title       string
+	MediaObject *catalogcontract.Key
+	ImageID     *uuid.UUID
+	ImageURL    string
 	// MediaType is the type of the catalog work, filled by readers only; empty for manual items
 	// and for works removed from the catalog. Never stored with the item.
 	MediaType string
+}
+
+// CatalogKey assembles the stored (type, id) pair of a catalog item; nil when either part is
+// missing, i.e. for manual items and works removed from the catalog.
+func CatalogKey(typeCode *string, id *uuid.UUID) *catalogcontract.Key {
+	if typeCode == nil || id == nil {
+		return nil
+	}
+	return &catalogcontract.Key{Type: *typeCode, ID: *id}
 }
 
 type Template struct {
@@ -181,7 +191,7 @@ func cleanItems(in []Item) ([]Item, error) {
 	}
 	out := make([]Item, 0, len(in))
 	ids := make(map[uuid.UUID]struct{}, len(in))
-	works := make(map[uuid.UUID]struct{}, len(in))
+	works := make(map[catalogcontract.Key]struct{}, len(in))
 	for i, item := range in {
 		if item.ID == uuid.Nil {
 			return nil, contract.FieldAt("items.id", i, contract.ReasonRequired)
@@ -190,14 +200,17 @@ func cleanItems(in []Item) ([]Item, error) {
 			return nil, contract.FieldAt("items.id", i, contract.ReasonDuplicate)
 		}
 		ids[item.ID] = struct{}{}
-		if item.MediaObjectID != nil {
-			if *item.MediaObjectID == uuid.Nil {
+		if key := item.MediaObject; key != nil {
+			if !catalogcontract.IsType(key.Type) {
+				return nil, contract.FieldAt("items.mediaObjectType", i, contract.ReasonInvalid)
+			}
+			if key.ID == uuid.Nil {
 				return nil, contract.FieldAt("items.mediaObjectId", i, contract.ReasonInvalid)
 			}
-			if _, dup := works[*item.MediaObjectID]; dup {
+			if _, dup := works[*key]; dup {
 				return nil, contract.FieldAt("items.mediaObjectId", i, contract.ReasonDuplicate)
 			}
-			works[*item.MediaObjectID] = struct{}{}
+			works[*key] = struct{}{}
 		}
 		title, err := cleanField(item.Title, MaxItemTitleLen, false, "items.title", i)
 		if err != nil {

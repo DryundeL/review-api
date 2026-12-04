@@ -58,7 +58,8 @@ interface Tier { id: string; name: string; color: string } // color: "#rrggbb"
 interface Item {
   id: string;
   title: string;
-  mediaObjectId?: string; // элемент из каталога
+  mediaObjectType?: string; // элемент из каталога: приходит парой с mediaObjectId
+  mediaObjectId?: string;   // элемент из каталога
   mediaType?: string;     // тип произведения каталога (для бейджа); нет у ручных и удалённых из каталога
   imageUrl?: string;
   imageId?: string;       // только автору шаблона и только для его загрузки
@@ -243,7 +244,7 @@ interface ApiError {
        { "name": "Новый тир", "color": "#7fbfff" }
      ],
      "items": [
-       { "mediaObjectId": "…" },
+       { "mediaObjectType": "movie", "mediaObjectId": "…" },
        { "title": "Своя картинка", "imageId": "…" },
        { "id": "…", "title": "Переименованный элемент" }
      ]
@@ -268,7 +269,9 @@ interface ApiError {
 
 #### Правила `PUT` для элементов
 
-- **Новый элемент из каталога**: `mediaObjectId` без `id`.
+- **Новый элемент из каталога**: пара `mediaObjectType` и `mediaObjectId` без `id` (см. [frontend-catalog-types.md](frontend-catalog-types.md)).
+  - Поля передаются парой или не передаются вовсе: если указано одно, 422 `required` для второго.
+  - Неизвестный тип даёт 422 `invalid` в `items.mediaObjectType`; некорректный UUID или произведение, которого нет в каталоге, — 422 `invalid` в `items.mediaObjectId`.
   - Название и постер сервер берёт из каталога. Свой `title` заменяет название, `imageId` — постер.
   - Произведение должно быть того же типа, что шаблон (`type_mismatch`). В смешанном шаблоне — любого.
   - Одно произведение нельзя добавить дважды (`duplicate`).
@@ -276,7 +279,7 @@ interface ApiError {
 - **Существующий элемент**: со своим `id`.
   - **`title` передавайте всегда**: он заменяет текущее название.
   - Без `imageId` текущая картинка сохраняется.
-  - `mediaObjectId` у элемента менять нельзя (`immutable`).
+  - Привязку к произведению (`mediaObjectType`/`mediaObjectId`) менять нельзя (`immutable`).
 - Неизвестный `id` тира или элемента даёт 422 `invalid`.
 - Элементы, которых нет в запросе, удаляются. Порядок в массиве — порядок элементов.
   Первый элемент становится обложкой шаблона.
@@ -457,7 +460,7 @@ interface ApiError {
 | `too_long` | превышена длина |
 | `too_many` | слишком много элементов или тиров |
 | `duplicate` | повтор id или произведения |
-| `immutable` | поле нельзя менять (`typeCode`/`format` после публикации, `mediaObjectId`) |
+| `immutable` | поле нельзя менять (`typeCode`/`format` после публикации, привязка к произведению `mediaObjectType`/`mediaObjectId`) |
 | `invalid` | неверное значение или неизвестный id |
 | `type_mismatch` | произведение не того типа, что шаблон |
 
@@ -465,7 +468,7 @@ interface ApiError {
 
 - `typeCode`, `format`, `title`, `description`, `visibility`, `revision`;
 - `tiers`, `tiers.id`, `tiers.name`, `tiers.color`;
-- `items`, `items.id`, `items.title`, `items.image`, `items.imageId`, `items.mediaObjectId`;
+- `items`, `items.id`, `items.title`, `items.image`, `items.imageId`, `items.mediaObjectType`, `items.mediaObjectId`;
 - `entries`, `entries.itemId`, `entries.tierId`, `entries.position`;
 - `reasonCode`, `q`, `type`, `limit`, `cursor`, `status`.
 

@@ -2,38 +2,46 @@ package read_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/catalog/internal/domain"
+	"review-api/internal/modules/catalog/internal/infrastructure"
 	catalogread "review-api/internal/modules/catalog/internal/infrastructure/read"
 	catalogwrite "review-api/internal/modules/catalog/internal/infrastructure/write"
 )
 
-func TestInfoRoundTripIntegration(t *testing.T) {
+// newPool creates an isolated schema with the 14 per-type tables and the catalog_items view.
+func newPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL is required for PostgreSQL integration test")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	admin, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
-	schema := "test_catalog_" + uuid.New().String()[:8]
+	t.Cleanup(admin.Close)
+	schema := "test_catalog_" + strings.ReplaceAll(uuid.New().String()[:8], "-", "")
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if _, err := admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -43,13 +51,109 @@ func TestInfoRoundTripIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
-	_, err = pool.Exec(ctx, `CREATE TABLE media_objects (
- id UUID PRIMARY KEY,title TEXT NOT NULL,original_title TEXT,type TEXT NOT NULL,info JSON NOT NULL,
- poster_url TEXT,external_source TEXT,external_id TEXT,created_by UUID,created_at TIMESTAMPTZ DEFAULT now())`)
+	t.Cleanup(pool.Close)
+	var selects []string
+	for _, code := range contract.Types() {
+		table, _ := infrastructure.Table(code)
+		_, err := pool.Exec(ctx, fmt.Sprintf(`CREATE TABLE %[1]s (
+ id UUID PRIMARY KEY,title TEXT NOT NULL,original_title TEXT,info JSON NOT NULL,
+ poster_url TEXT,external_source TEXT,external_id TEXT,created_by UUID,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX %[1]s_external_uidx ON %[1]s (external_source, external_id) WHERE external_source IS NOT NULL`, table))
+		if err != nil {
+			t.Fatal(err)
+		}
+		selects = append(selects, fmt.Sprintf(`SELECT '%s'::TEXT AS type, id, title, original_title, info, poster_url, external_source, external_id, created_by, created_at FROM %s`, code, table))
+	}
+	if _, err := pool.Exec(ctx, "CREATE VIEW catalog_items AS "+strings.Join(selects, " UNION ALL ")); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+func newItem(t *testing.T, typ, title string) domain.MediaObject {
+	t.Helper()
+	item, err := domain.NewImported(domain.Draft{Title: title, Type: typ, ReleaseStatus: "completed"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return item
+}
+
+func TestGetByKey(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	item := newItem(t, "movie", "Matrix")
+	if err := catalogwrite.NewRepository(pool).Save(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	repo := catalogread.NewRepository(pool)
+	got, err := repo.Get(ctx, contract.Key{Type: "movie", ID: item.ID})
+	if err != nil || got.ID != item.ID || got.Type != "movie" || got.Title != "Matrix" {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	if _, err := repo.Get(ctx, contract.Key{Type: "manga", ID: item.ID}); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("other type err=%v", err)
+	}
+	if _, err := repo.Get(ctx, contract.Key{Type: "nope", ID: item.ID}); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("unknown type err=%v", err)
+	}
+}
+
+func TestSearchAllTypesOrderAndLimit(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	repo := catalogread.NewRepository(pool)
+	base := time.Now().Add(-time.Hour)
+	for i, typ := range []string{"movie", "manga", "game"} {
+		item := newItem(t, typ, "Title "+typ)
+		if err := catalogwrite.NewRepository(pool).Save(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		table, _ := infrastructure.Table(typ)
+		if _, err := pool.Exec(ctx, fmt.Sprintf("UPDATE %s SET created_at = $1", table), base.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := repo.Search(ctx, "", "", 2)
+	if err != nil || len(items) != 2 || items[0].Type != "game" || items[1].Type != "manga" {
+		t.Fatalf("items=%+v err=%v", items, err)
+	}
+	items, err = repo.Search(ctx, "title", "movie", 10)
+	if err != nil || len(items) != 1 || items[0].Type != "movie" {
+		t.Fatalf("typed items=%+v err=%v", items, err)
+	}
+	if _, err := repo.Search(ctx, "", "nope", 10); err == nil {
+		t.Fatal("unknown type must fail")
+	}
+}
+
+func TestSaveExternalPerType(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	writer := catalogwrite.NewRepository(pool)
+	save := func(typ string) error {
+		item, err := domain.NewImported(domain.Draft{Title: "X", Type: typ, ReleaseStatus: "completed", ExternalSource: "tmdb", ExternalID: "42"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return writer.Save(ctx, item)
+	}
+	if err := save("movie"); err != nil {
+		t.Fatal(err)
+	}
+	if err := save("series"); err != nil {
+		t.Fatalf("same external pair in another table: %v", err)
+	}
+	var field contract.FieldError
+	if err := save("movie"); !errors.As(err, &field) || field.Field != "external" {
+		t.Fatalf("duplicate in same table err=%v", err)
+	}
+}
+
+func TestInfoRoundTripIntegration(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
 	year := 1999
 	item, err := domain.NewImported(domain.Draft{Title: "Matrix", Type: "movie", Info: &domain.Info{Genre: "sci-fi", ReleaseYear: &year, ReleaseStatus: "completed"}})
 	if err != nil {
@@ -59,7 +163,7 @@ func TestInfoRoundTripIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := catalogread.NewRepository(pool)
-	got, err := repo.Get(ctx, item.ID)
+	got, err := repo.Get(ctx, contract.Key{Type: "movie", ID: item.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

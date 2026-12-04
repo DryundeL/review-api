@@ -8,7 +8,7 @@ import (
 
 func Register(g *echo.Group, h *Handler, admin echo.MiddlewareFunc) {
 	g.GET("/media-objects", h.Search)
-	g.GET("/media-objects/:id", h.Get)
+	g.GET("/media-objects/:type/:id", h.Get)
 	if admin == nil {
 		admin = func(next echo.HandlerFunc) echo.HandlerFunc {
 			return func(echo.Context) error {

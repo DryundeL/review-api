@@ -12,6 +12,7 @@ import (
 
 	"review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/catalog/internal/application/ports"
+	"review-api/internal/modules/catalog/internal/infrastructure"
 )
 
 type Repository struct {
@@ -22,17 +23,22 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r *Repository) Get(ctx context.Context, id uuid.UUID) (ports.MediaObject, error) {
-	if r == nil || r.pool == nil || id == uuid.Nil {
+func (r *Repository) Get(ctx context.Context, key contract.Key) (ports.MediaObject, error) {
+	if r == nil || r.pool == nil || key.ID == uuid.Nil {
 		return ports.MediaObject{}, contract.ErrNotFound
 	}
-	const query = `
-		SELECT id, title, original_title, type, info, poster_url,
+	table, ok := infrastructure.Table(key.Type)
+	if !ok {
+		return ports.MediaObject{}, contract.ErrNotFound
+	}
+	// table comes from the constant map, never from input.
+	query := fmt.Sprintf(`
+		SELECT id, title, original_title, $2::text AS type, info, poster_url,
 			external_source, external_id, created_by
-		FROM media_objects
+		FROM %s
 		WHERE id = $1
-	`
-	item, err := scanItem(r.pool.QueryRow(ctx, query, id))
+	`, table)
+	item, err := scanItem(r.pool.QueryRow(ctx, query, key.ID, key.Type))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.MediaObject{}, contract.ErrNotFound
 	}
@@ -46,17 +52,30 @@ func (r *Repository) Search(ctx context.Context, text, typeCode string, limit in
 	if r == nil || r.pool == nil {
 		return nil, contract.ErrInvalid
 	}
-	const query = `
-		SELECT id, title, original_title, type, info, poster_url,
+	// Without a type the view unions all tables; with a type only its own table is read.
+	// The relation name comes from the constant map, never from input.
+	relation := "catalog_items"
+	typeExpr := "type"
+	args := []any{escapeLike(text), limit}
+	if typeCode != "" {
+		table, ok := infrastructure.Table(typeCode)
+		if !ok {
+			return nil, contract.FieldError{Field: "type", Index: -1}
+		}
+		relation = table
+		typeExpr = "$3::text"
+		args = append(args, typeCode)
+	}
+	query := fmt.Sprintf(`
+		SELECT id, title, original_title, %s AS type, info, poster_url,
 			external_source, external_id, created_by
-		FROM media_objects
-		WHERE ($1::text = '' OR type = $1)
-		AND ($2::text = '' OR title ILIKE '%' || $2 || '%' ESCAPE '\'
-			OR original_title ILIKE '%' || $2 || '%' ESCAPE '\')
+		FROM %s
+		WHERE ($1::text = '' OR title ILIKE '%%' || $1 || '%%' ESCAPE '\'
+			OR original_title ILIKE '%%' || $1 || '%%' ESCAPE '\')
 		ORDER BY created_at DESC
-		LIMIT $3
-	`
-	rows, err := r.pool.Query(ctx, query, typeCode, escapeLike(text), limit)
+		LIMIT $2
+	`, typeExpr, relation)
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search media objects: %w", err)
 	}

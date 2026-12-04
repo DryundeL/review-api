@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/catalog/internal/domain"
 )
 
@@ -25,7 +26,7 @@ type Writer interface {
 }
 
 type Reader interface {
-	Get(ctx context.Context, id uuid.UUID) (MediaObject, error)
+	Get(ctx context.Context, key contract.Key) (MediaObject, error)
 	Search(ctx context.Context, query, typeCode string, limit int) ([]MediaObject, error)
 }
 

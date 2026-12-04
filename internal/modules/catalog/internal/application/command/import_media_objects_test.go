@@ -31,10 +31,14 @@ type fakeTypes struct{ err error }
 
 func (f fakeTypes) RequireActive(context.Context, []string) error { return f.err }
 
-type fakePublisher struct{ count int }
+type fakePublisher struct {
+	count    int
+	payloads []any
+}
 
-func (f *fakePublisher) Publish(context.Context, string, string, any) error {
+func (f *fakePublisher) Publish(_ context.Context, _, _ string, payload any) error {
 	f.count++
+	f.payloads = append(f.payloads, payload)
 	return nil
 }
 
@@ -90,5 +94,28 @@ func TestImportRejectsEmptyAndOversizedBatch(t *testing.T) {
 	_, err = h.Handle(context.Background(), drafts)
 	if !errors.As(err, &field) || field.Field != "items" {
 		t.Fatal(err)
+	}
+}
+
+func TestImportMixedTypesEventCarriesType(t *testing.T) {
+	t.Parallel()
+	writer := &fakeWriter{}
+	pub := &fakePublisher{}
+	h := NewImportMediaObjectsHandler(writer, &fakeTx{}, fakeTypes{}, pub)
+	_, err := h.Handle(context.Background(), []domain.Draft{
+		{Title: "Фильм", Type: "movie", ReleaseStatus: "completed"},
+		{Title: "Манга", Type: "manga", ReleaseStatus: "ongoing"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(writer.saved) != 2 || writer.saved[0].Type != "movie" || writer.saved[1].Type != "manga" || pub.count != 2 {
+		t.Fatalf("saved=%+v pub=%d", writer.saved, pub.count)
+	}
+	for i, want := range []string{"movie", "manga"} {
+		payload, ok := pub.payloads[i].(map[string]string)
+		if !ok || payload["mediaObjectType"] != want || payload["id"] != writer.saved[i].ID.String() {
+			t.Fatalf("payload[%d]=%v", i, pub.payloads[i])
+		}
 	}
 }

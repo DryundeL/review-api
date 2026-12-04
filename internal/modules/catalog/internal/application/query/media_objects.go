@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -12,8 +11,6 @@ import (
 	"review-api/internal/modules/catalog/internal/application/ports"
 )
 
-var typeCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-
 type GetMediaObjectHandler struct {
 	repo ports.Reader
 }
@@ -22,11 +19,11 @@ func NewGetMediaObjectHandler(repo ports.Reader) *GetMediaObjectHandler {
 	return &GetMediaObjectHandler{repo: repo}
 }
 
-func (h *GetMediaObjectHandler) Handle(ctx context.Context, id uuid.UUID) (ports.MediaObject, error) {
-	if h == nil || h.repo == nil || id == uuid.Nil {
+func (h *GetMediaObjectHandler) Handle(ctx context.Context, key contract.Key) (ports.MediaObject, error) {
+	if h == nil || h.repo == nil || key.ID == uuid.Nil || !contract.IsType(key.Type) {
 		return ports.MediaObject{}, contract.ErrNotFound
 	}
-	return h.repo.Get(ctx, id)
+	return h.repo.Get(ctx, key)
 }
 
 type SearchMediaObjectsHandler struct {
@@ -46,7 +43,7 @@ func (h *SearchMediaObjectsHandler) Handle(ctx context.Context, query, typeCode 
 		return nil, contract.FieldError{Field: "q", Index: -1}
 	}
 	typeCode = strings.TrimSpace(typeCode)
-	if typeCode != "" && !typeCodePattern.MatchString(typeCode) {
+	if typeCode != "" && !contract.IsType(typeCode) {
 		return nil, contract.FieldError{Field: "type", Index: -1}
 	}
 	if limit <= 0 || limit > 50 {

@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"review-api/internal/http/httperr"
@@ -18,6 +17,7 @@ import (
 	"review-api/internal/modules/catalog/internal/application/ports"
 	"review-api/internal/modules/catalog/internal/application/query"
 	"review-api/internal/modules/catalog/internal/domain"
+	"review-api/internal/platform/i18n"
 )
 
 type Handler struct {
@@ -43,19 +43,20 @@ func (h *Handler) Search(c echo.Context) error {
 	if err != nil {
 		return mapError(err)
 	}
-	return c.JSON(http.StatusOK, listResponse{Items: itemsResponse(items)})
+	return c.JSON(http.StatusOK, listResponse{Items: itemsResponse(items, i18n.FromContext(c.Request().Context()))})
 }
 
 func (h *Handler) Get(c echo.Context) error {
-	id, err := uuid.Parse(c.Param("id"))
+	key, err := contract.ParseKey(c.Param("type"), c.Param("id"))
 	if err != nil {
 		return httperr.New(http.StatusNotFound, "NOT_FOUND", "media object not found")
 	}
-	item, err := h.get.Handle(c.Request().Context(), id)
+	ctx := c.Request().Context()
+	item, err := h.get.Handle(ctx, key)
 	if err != nil {
 		return mapError(err)
 	}
-	return c.JSON(http.StatusOK, itemResponse(item))
+	return c.JSON(http.StatusOK, itemResponse(item, i18n.FromContext(ctx)))
 }
 
 func (h *Handler) Import(c echo.Context) error {
@@ -68,7 +69,7 @@ func (h *Handler) Import(c echo.Context) error {
 		return mapError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusCreated, importResponse{Items: itemsResponse(items), Count: len(items)})
+	return c.JSON(http.StatusCreated, importResponse{Items: itemsResponse(items, i18n.FromContext(c.Request().Context())), Count: len(items)})
 }
 
 func parseImportBody(c echo.Context) ([]domain.Draft, error) {
@@ -222,18 +223,18 @@ type importResponse struct {
 	Count int        `json:"count"`
 }
 
-func itemsResponse(items []ports.MediaObject) []itemJSON {
+func itemsResponse(items []ports.MediaObject, locale i18n.Locale) []itemJSON {
 	out := make([]itemJSON, 0, len(items))
 	for _, item := range items {
-		out = append(out, itemResponse(item))
+		out = append(out, itemResponse(item, locale))
 	}
 	return out
 }
 
-func itemResponse(item ports.MediaObject) itemJSON {
+func itemResponse(item ports.MediaObject, locale i18n.Locale) itemJSON {
 	out := itemJSON{
 		ID:             item.ID.String(),
-		Title:          item.Title,
+		Title:          i18n.Pick(locale, item.Title, item.OriginalTitle),
 		OriginalTitle:  item.OriginalTitle,
 		Type:           item.Type,
 		Info:           item.Info,

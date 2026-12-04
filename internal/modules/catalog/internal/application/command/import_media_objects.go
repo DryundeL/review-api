@@ -66,9 +66,10 @@ func (h *ImportMediaObjectsHandler) Handle(ctx context.Context, drafts []domain.
 				return err
 			}
 			if err := h.publisher.Publish(txCtx, contract.EventCreated, item.ID.String(), map[string]string{
-				"id":    item.ID.String(),
-				"title": item.Title,
-				"type":  item.Type,
+				"id":              item.ID.String(),
+				"title":           item.Title,
+				"type":            item.Type,
+				"mediaObjectType": item.Type,
 			}); err != nil {
 				return err
 			}

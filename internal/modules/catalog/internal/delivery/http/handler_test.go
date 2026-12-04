@@ -17,6 +17,7 @@ import (
 	"review-api/internal/modules/catalog/internal/application/query"
 	"review-api/internal/modules/catalog/internal/domain"
 	"review-api/internal/platform/httpserver"
+	"review-api/internal/platform/i18n"
 )
 
 type memTx struct{}
@@ -115,7 +116,7 @@ func TestImportCSV(t *testing.T) {
 
 type missingItems struct{}
 
-func (missingItems) Get(context.Context, uuid.UUID) (ports.MediaObject, error) {
+func (missingItems) Get(context.Context, contract.Key) (ports.MediaObject, error) {
 	return ports.MediaObject{}, contract.ErrNotFound
 }
 
@@ -167,5 +168,57 @@ func TestImportNestedInfo(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type multiItems map[uuid.UUID]ports.MediaObject
+
+func (m multiItems) Get(_ context.Context, key contract.Key) (ports.MediaObject, error) {
+	if item, ok := m[key.ID]; ok && item.Type == key.Type {
+		return item, nil
+	}
+	return ports.MediaObject{}, contract.ErrNotFound
+}
+
+func (multiItems) Search(context.Context, string, string, int) ([]ports.MediaObject, error) {
+	return nil, nil
+}
+
+func TestGetByTypeAndID(t *testing.T) {
+	t.Parallel()
+	item := ports.MediaObject{ID: uuid.New(), Type: "movie", Title: "Матрица", OriginalTitle: "The Matrix"}
+	noOriginal := ports.MediaObject{ID: uuid.New(), Type: "manga", Title: "Берсерк"}
+	repo := multiItems{item.ID: item, noOriginal.ID: noOriginal}
+	h := NewHandler(nil, query.NewGetMediaObjectHandler(repo), nil)
+	e := echo.New()
+	e.HTTPErrorHandler = httpserver.ErrorHandler
+	Register(e.Group("/v1"), h, nil)
+
+	do := func(path string, locale i18n.Locale) (*httptest.ResponseRecorder, itemJSON) {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req = req.WithContext(i18n.WithLocale(req.Context(), locale))
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		var body itemJSON
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec, body
+	}
+	if rec, body := do("/v1/media-objects/movie/"+item.ID.String(), i18n.RU); rec.Code != http.StatusOK || body.Title != "Матрица" || body.OriginalTitle != "The Matrix" {
+		t.Fatalf("ru: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec, body := do("/v1/media-objects/movie/"+item.ID.String(), i18n.EN); rec.Code != http.StatusOK || body.Title != "The Matrix" || body.OriginalTitle != "The Matrix" {
+		t.Fatalf("en: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec, body := do("/v1/media-objects/manga/"+noOriginal.ID.String(), i18n.EN); rec.Code != http.StatusOK || body.Title != "Берсерк" {
+		t.Fatalf("en fallback: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, path := range []string{
+		"/v1/media-objects/Foo/" + item.ID.String(),
+		"/v1/media-objects/movie/bad",
+		"/v1/media-objects/manga/" + item.ID.String(),
+	} {
+		if rec, _ := do(path, i18n.RU); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: status %d", path, rec.Code)
+		}
 	}
 }

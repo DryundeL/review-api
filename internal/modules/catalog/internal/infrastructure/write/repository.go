@@ -10,6 +10,7 @@ import (
 
 	"review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/catalog/internal/domain"
+	"review-api/internal/modules/catalog/internal/infrastructure"
 	"review-api/internal/platform/transaction"
 )
 
@@ -22,14 +23,19 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 func (r *Repository) Save(ctx context.Context, item domain.MediaObject) error {
-	const insert = `
-		INSERT INTO media_objects (
-			id, title, original_title, type, info, poster_url,
+	table, ok := infrastructure.Table(item.Type)
+	if !ok {
+		return contract.FieldError{Field: "type", Index: -1}
+	}
+	// table comes from the constant map above, never from input.
+	insert := fmt.Sprintf(`
+		INSERT INTO %s (
+			id, title, original_title, info, poster_url,
 			external_source, external_id, created_by
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9
+			$1, $2, $3, $4, $5, $6, $7, $8
 		)
-	`
+	`, table)
 	var original, poster any
 	if item.OriginalTitle != "" {
 		original = item.OriginalTitle
@@ -47,7 +53,7 @@ func (r *Repository) Save(ctx context.Context, item domain.MediaObject) error {
 		createdBy = *item.CreatedBy
 	}
 	if err := r.exec(ctx, insert,
-		item.ID, item.Title, original, item.Type, item.Info, poster,
+		item.ID, item.Title, original, item.Info, poster,
 		source, externalID, createdBy,
 	); err != nil {
 		return mapWriteError(err)

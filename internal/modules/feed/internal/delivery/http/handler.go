@@ -15,6 +15,7 @@ import (
 	"review-api/internal/modules/feed/internal/application/ports"
 	"review-api/internal/modules/feed/internal/application/query"
 	gamificationcontract "review-api/internal/modules/gamification/contract"
+	"review-api/internal/platform/i18n"
 )
 
 type UserResolver interface {
@@ -95,9 +96,10 @@ func (h *Handler) ListFeed(c echo.Context) error {
 		return mapError(err)
 	}
 
+	locale := i18n.FromContext(c.Request().Context())
 	items := make([]feedItemJSON, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, itemJSON(item))
+		items = append(items, itemJSON(locale, item))
 	}
 	var next *string
 	if page.NextCursor != "" {
@@ -134,7 +136,7 @@ func parseLimit(c echo.Context) int {
 	return n
 }
 
-func itemJSON(item ports.Item) feedItemJSON {
+func itemJSON(locale i18n.Locale, item ports.Item) feedItemJSON {
 	out := feedItemJSON{
 		Kind:     item.Kind,
 		ID:       item.ID.String(),
@@ -147,7 +149,7 @@ func itemJSON(item ports.Item) feedItemJSON {
 			AvatarFrame: gamificationcontract.CosmeticURL(item.Author.AvatarFrame),
 			Backdrop:    gamificationcontract.CosmeticURL(item.Author.Backdrop),
 		},
-		MediaObject:   mediaJSON(item.MediaObject),
+		MediaObject:   mediaJSON(locale, item.MediaObject),
 		Title:         item.Title,
 		HasSpoilers:   item.HasSpoilers,
 		LikesCount:    item.LikesCount,
@@ -167,13 +169,13 @@ func itemJSON(item ports.Item) feedItemJSON {
 	return out
 }
 
-func mediaJSON(mo ports.MediaObjectRef) *mediaObjectJSON {
+func mediaJSON(locale i18n.Locale, mo ports.MediaObjectRef) *mediaObjectJSON {
 	if mo.ID == uuid.Nil {
 		return nil
 	}
 	return &mediaObjectJSON{
 		ID:        mo.ID.String(),
-		Title:     mo.Title,
+		Title:     i18n.Pick(locale, mo.Title, mo.OriginalTitle),
 		Type:      mo.Type,
 		PosterURL: mo.PosterURL,
 	}

@@ -31,10 +31,11 @@ const TypeMixed = "mixed"
 
 // MediaObjectRef is a compact catalog title embedded in feed items.
 type MediaObjectRef struct {
-	ID        uuid.UUID
-	Title     string
-	Type      string
-	PosterURL string
+	ID            uuid.UUID
+	Title         string
+	OriginalTitle string
+	Type          string
+	PosterURL     string
 }
 
 // AuthorRef is the review author for feed cards (TG nick may be empty).

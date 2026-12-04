@@ -27,11 +27,11 @@ func (r *Repository) TopMedia(ctx context.Context, limit int) ([]ports.MediaTren
 		return nil, contract.ErrInvalid
 	}
 	const q = `
-		SELECT mo.id, mo.title, mo.type, mo.poster_url, COUNT(*)::bigint AS reviews_count
+		SELECT mo.id, mo.title, mo.original_title, mo.type, mo.poster_url, COUNT(*)::bigint AS reviews_count
 		FROM reviews r
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
 		WHERE r.status = 'published'
-		GROUP BY mo.id
+		GROUP BY mo.type, mo.id, mo.title, mo.original_title, mo.poster_url
 		ORDER BY reviews_count DESC, mo.title ASC
 		LIMIT $1
 	`
@@ -45,7 +45,7 @@ func (r *Repository) TopMedia(ctx context.Context, limit int) ([]ports.MediaTren
 	for rows.Next() {
 		var item ports.MediaTrend
 		var poster *string
-		if err := rows.Scan(&item.ID, &item.Title, &item.Type, &poster, &item.ReviewsCount); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title, &item.OriginalTitle, &item.Type, &poster, &item.ReviewsCount); err != nil {
 			return nil, fmt.Errorf("scan top media: %w", err)
 		}
 		if poster != nil {
@@ -105,8 +105,7 @@ func (r *Repository) TopTypes(ctx context.Context) ([]ports.TypeTrend, error) {
 	const q = `
 		SELECT rt.code, rt.label, COALESCE(rt.label_en, ''), COUNT(r.id)::bigint AS reviews_count
 		FROM review_types rt
-		LEFT JOIN media_objects mo ON mo.type = rt.code
-		LEFT JOIN reviews r ON r.media_object_id = mo.id AND r.status = 'published'
+		LEFT JOIN reviews r ON r.reviewable_type = rt.code AND r.status = 'published'
 		WHERE rt.is_active
 		GROUP BY rt.code, rt.label, rt.label_en, rt.sort_order
 		ORDER BY reviews_count DESC, rt.sort_order ASC
@@ -180,11 +179,11 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 	const sql = `
 		SELECT r.id, r.title, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
-			mo.id, mo.title, mo.type, mo.poster_url,
+			mo.id, mo.title, mo.original_title, mo.type, mo.poster_url,
 			r.rating, r.likes_count, r.views_count
 		FROM reviews r
 		INNER JOIN users u ON u.id = r.author_id
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
 		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
 		WHERE r.status = 'published'
 			AND r.title ILIKE '%' || $1 || '%' ESCAPE '\'
@@ -204,7 +203,7 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 		if err := rows.Scan(
 			&item.ID, &item.Title, &item.AuthorID, &item.Username, &item.PhotoURL,
 			&item.AvatarFrame, &item.Backdrop,
-			&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.Type, &poster,
+			&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 			&item.Rating, &item.LikesCount, &item.ViewsCount,
 		); err != nil {
 			return nil, fmt.Errorf("scan review hit: %w", err)
@@ -223,8 +222,8 @@ func (r *Repository) SearchMedia(ctx context.Context, q string, limit int) ([]po
 	}
 	like := escapeLike(q)
 	const sql = `
-		SELECT id, title, type, poster_url
-		FROM media_objects
+		SELECT id, title, original_title, type, poster_url
+		FROM catalog_items
 		WHERE title ILIKE '%' || $1 || '%' ESCAPE '\'
 			OR original_title ILIKE '%' || $1 || '%' ESCAPE '\'
 		ORDER BY created_at DESC
@@ -240,7 +239,7 @@ func (r *Repository) SearchMedia(ctx context.Context, q string, limit int) ([]po
 	for rows.Next() {
 		var item ports.MediaHit
 		var poster *string
-		if err := rows.Scan(&item.ID, &item.Title, &item.Type, &poster); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title, &item.OriginalTitle, &item.Type, &poster); err != nil {
 			return nil, fmt.Errorf("scan media hit: %w", err)
 		}
 		if poster != nil {

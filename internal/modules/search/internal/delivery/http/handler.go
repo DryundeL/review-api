@@ -124,12 +124,10 @@ func (h *Handler) Trends(c echo.Context) error {
 		}
 		return c.JSON(http.StatusOK, map[string]any{"tab": result.Tab, "items": items})
 	default:
+		locale := i18n.FromContext(c.Request().Context())
 		items := make([]mediaTrendJSON, 0, len(result.Media))
 		for _, m := range result.Media {
-			items = append(items, mediaTrendJSON{
-				ID: m.ID.String(), Title: m.Title, Type: m.Type,
-				PosterURL: m.PosterURL, ReviewsCount: m.ReviewsCount,
-			})
+			items = append(items, mediaTrendToJSON(locale, m))
 		}
 		return c.JSON(http.StatusOK, map[string]any{"tab": result.Tab, "items": items})
 	}
@@ -149,6 +147,7 @@ func (h *Handler) Search(c echo.Context) error {
 		return mapError(err)
 	}
 
+	locale := i18n.FromContext(c.Request().Context())
 	users := make([]userHitJSON, 0, len(result.Users))
 	for _, u := range result.Users {
 		users = append(users, userHitJSON{
@@ -161,18 +160,13 @@ func (h *Handler) Search(c echo.Context) error {
 		reviews = append(reviews, reviewHitJSON{
 			ID: r.ID.String(), Title: r.Title, AuthorID: r.AuthorID.String(), Username: r.Username,
 			PhotoURL: r.PhotoURL, AvatarFrame: r.AvatarFrame, Backdrop: r.Backdrop,
-			MediaObject: mediaRefJSON{
-				ID: r.MediaObject.ID.String(), Title: r.MediaObject.Title,
-				Type: r.MediaObject.Type, PosterURL: r.MediaObject.PosterURL,
-			},
-			Rating: r.Rating, LikesCount: r.LikesCount, ViewsCount: r.ViewsCount,
+			MediaObject: mediaRefToJSON(locale, r.MediaObject),
+			Rating:      r.Rating, LikesCount: r.LikesCount, ViewsCount: r.ViewsCount,
 		})
 	}
 	media := make([]mediaHitJSON, 0, len(result.Media))
 	for _, m := range result.Media {
-		media = append(media, mediaHitJSON{
-			ID: m.ID.String(), Title: m.Title, Type: m.Type, PosterURL: m.PosterURL,
-		})
+		media = append(media, mediaHitToJSON(locale, m))
 	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"users": users, "reviews": reviews, "mediaObjects": media,
@@ -220,5 +214,26 @@ func mapError(err error) error {
 		return httperr.New(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "invalid search query")
 	default:
 		return err
+	}
+}
+
+func mediaTrendToJSON(locale i18n.Locale, m ports.MediaTrend) mediaTrendJSON {
+	return mediaTrendJSON{
+		ID: m.ID.String(), Title: i18n.Pick(locale, m.Title, m.OriginalTitle), Type: m.Type,
+		PosterURL: m.PosterURL, ReviewsCount: m.ReviewsCount,
+	}
+}
+
+func mediaRefToJSON(locale i18n.Locale, m ports.MediaRef) mediaRefJSON {
+	return mediaRefJSON{
+		ID: m.ID.String(), Title: i18n.Pick(locale, m.Title, m.OriginalTitle),
+		Type: m.Type, PosterURL: m.PosterURL,
+	}
+}
+
+func mediaHitToJSON(locale i18n.Locale, m ports.MediaHit) mediaHitJSON {
+	return mediaHitJSON{
+		ID: m.ID.String(), Title: i18n.Pick(locale, m.Title, m.OriginalTitle),
+		Type: m.Type, PosterURL: m.PosterURL,
 	}
 }

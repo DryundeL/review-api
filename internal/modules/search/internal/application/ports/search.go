@@ -14,11 +14,12 @@ const (
 
 // MediaTrend is a catalog title ranked by published review count.
 type MediaTrend struct {
-	ID           uuid.UUID
-	Title        string
-	Type         string
-	PosterURL    string
-	ReviewsCount int64
+	ID            uuid.UUID
+	Title         string
+	OriginalTitle string
+	Type          string
+	PosterURL     string
+	ReviewsCount  int64
 }
 
 // AuthorTrend is a user ranked by follower count.
@@ -66,18 +67,20 @@ type ReviewHit struct {
 
 // MediaHit is a media object title match.
 type MediaHit struct {
-	ID        uuid.UUID
-	Title     string
-	Type      string
-	PosterURL string
+	ID            uuid.UUID
+	Title         string
+	OriginalTitle string
+	Type          string
+	PosterURL     string
 }
 
 // MediaRef is a compact catalog title on a review hit.
 type MediaRef struct {
-	ID        uuid.UUID
-	Title     string
-	Type      string
-	PosterURL string
+	ID            uuid.UUID
+	Title         string
+	OriginalTitle string
+	Type          string
+	PosterURL     string
 }
 
 type Reader interface {

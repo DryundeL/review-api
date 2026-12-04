@@ -114,11 +114,11 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	}
 	alice, bob, carol := ids[0], ids[1], ids[2]
 	work := uuid.New()
-	exec(`INSERT INTO media_objects (id, title, type, info, poster_url) VALUES ($1, 'Berserk', 'manga', '{"releaseStatus":"completed"}', 'https://cdn.example/b.jpg')`, work)
+	exec(`INSERT INTO manga (id, title, info, poster_url) VALUES ($1, 'Berserk', '{"releaseStatus":"completed"}', 'https://cdn.example/b.jpg')`, work)
 	// The review is older than the list result, so "new" puts the list first.
 	review := uuid.New()
-	exec(`INSERT INTO reviews (id, author_id, media_object_id, title, rating, status, created_at)
-		VALUES ($1, $2, $3, 'Обзор', 8, 'published', NOW() - INTERVAL '1 day')`, review, alice, work)
+	exec(`INSERT INTO reviews (id, author_id, reviewable_type, reviewable_id, title, rating, status, created_at)
+		VALUES ($1, $2, 'manga', $3, 'Обзор', 8, 'published', NOW() - INTERVAL '1 day')`, review, alice, work)
 	exec(`INSERT INTO follows (follower_id, followee_id) VALUES ($1, $2)`, carol, bob)
 
 	reviews := reviewsmodule.New(reviewsmodule.Dependencies{Pool: pool, Auth: auth, Users: users})

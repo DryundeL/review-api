@@ -299,8 +299,8 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO media_objects(id,title,type,info) VALUES($1,'Movie','movie','{"releaseStatus":"completed"}'),($2,'Movie 2','movie','{"releaseStatus":"completed"}')`, media, draftMedia)
-	exec(`INSERT INTO reviews(id,author_id,media_object_id,title,rating,status) VALUES($1,$2,$3,'Published',8,'published'),($4,$2,$5,'Draft',8,'draft')`, review, owner, media, draft, draftMedia)
+	exec(`INSERT INTO movies(id,title,info) VALUES($1,'Movie','{"releaseStatus":"completed"}'),($2,'Movie 2','{"releaseStatus":"completed"}')`, media, draftMedia)
+	exec(`INSERT INTO reviews(id,author_id,reviewable_type,reviewable_id,title,rating,status) VALUES($1,$2,'movie',$3,'Published',8,'published'),($4,$2,'movie',$5,'Draft',8,'draft')`, review, owner, media, draft, draftMedia)
 	check("GET", "/reviews/"+review.String(), "", "", 200)
 	check("GET", "/reviews/"+draft.String(), "", "", 404)
 	check("GET", "/reviews/"+draft.String(), "owner", "", 404)

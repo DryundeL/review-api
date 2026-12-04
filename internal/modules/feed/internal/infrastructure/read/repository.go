@@ -46,7 +46,7 @@ var (
 		SELECT 'review'::text AS kind, r.id AS item_id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			` + isFollowingSQL("r.author_id") + `,
 			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
-			mo.id, mo.title, mo.type::text, mo.poster_url,
+			mo.id, mo.title, mo.original_title, mo.type::text, mo.poster_url,
 			r.title, r.rating, ` + spoilersExistSQL + `,
 			r.likes_count::bigint,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like),
@@ -56,7 +56,7 @@ var (
 			NULL::text, NULL::text, NULL::text, NULL::text,
 			{sortv} AS sort_v
 		FROM reviews r
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
 		INNER JOIN users u ON u.id = r.author_id
 		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id`,
 		where:   `r.status = 'published'`,
@@ -74,7 +74,7 @@ var (
 		SELECT 'list'::text AS kind, lr.id AS item_id, lr.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			` + isFollowingSQL("lr.author_id") + `,
 			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
-			NULL::uuid, NULL::text, NULL::text, NULL::text,
+			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,
 			lr.title, NULL::smallint, false,
 			lr.likes_count::bigint, lr.dislikes_count::bigint, lr.views_count::bigint,
 			(SELECT v.is_like FROM list_result_votes v WHERE v.result_id = lr.id AND v.user_id = {viewer}),
@@ -231,16 +231,16 @@ func scanItem(row interface {
 }) (ports.Item, error) {
 	var item ports.Item
 	var (
-		moID                         *uuid.UUID
-		moTitle, moType, poster      *string
-		rating                       *int16
-		typeCode, format, cover, tpl *string
-		sortV                        int64
+		moID                                *uuid.UUID
+		moTitle, moOriginal, moType, poster *string
+		rating                              *int16
+		typeCode, format, cover, tpl        *string
+		sortV                               int64
 	)
 	err := row.Scan(
 		&item.Kind, &item.ID, &item.AuthorID, &item.Author.Username, &item.Author.PhotoURL, &item.Author.IsFollowing,
 		&item.Author.AvatarFrame, &item.Author.Backdrop,
-		&moID, &moTitle, &moType, &poster,
+		&moID, &moTitle, &moOriginal, &moType, &poster,
 		&item.Title, &rating,
 		&item.HasSpoilers,
 		&item.LikesCount, &item.DislikesCount, &item.ViewsCount,
@@ -254,7 +254,7 @@ func scanItem(row interface {
 	}
 	item.Author.ID = item.AuthorID
 	if moID != nil {
-		item.MediaObject = ports.MediaObjectRef{ID: *moID, Title: deref(moTitle), Type: deref(moType), PosterURL: deref(poster)}
+		item.MediaObject = ports.MediaObjectRef{ID: *moID, Title: deref(moTitle), OriginalTitle: deref(moOriginal), Type: deref(moType), PosterURL: deref(poster)}
 	}
 	if rating != nil {
 		item.Rating = *rating

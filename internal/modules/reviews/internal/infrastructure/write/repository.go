@@ -3,7 +3,6 @@ package write
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -14,25 +13,12 @@ import (
 	"review-api/internal/platform/transaction"
 )
 
-const maxSort = 10000
-
 type Repository struct {
 	pool *pgxpool.Pool
 }
 
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
-}
-
-func (r *Repository) Create(ctx context.Context, item domain.ReviewType) error {
-	const query = `
-		INSERT INTO review_types (code, label, label_en, sort_order, is_active)
-		VALUES ($1, $2, NULLIF($3, ''), $4, $5)
-	`
-	if err := r.exec(ctx, query, item.Code, item.Label, item.LabelEn, item.SortOrder, item.IsActive); err != nil {
-		return mapWriteError(err)
-	}
-	return nil
 }
 
 func (r *Repository) Update(ctx context.Context, code string, label, labelEn *string, sortOrder *int, active *bool) (domain.ReviewType, error) {
@@ -57,30 +43,6 @@ func (r *Repository) Update(ctx context.Context, code string, label, labelEn *st
 		return domain.ReviewType{}, mapWriteError(err)
 	}
 	return item, nil
-}
-
-func (r *Repository) NextSort(ctx context.Context) (int, error) {
-	const query = `SELECT COALESCE(MAX(sort_order), 0) + 10 FROM review_types`
-	var next int
-	if err := r.queryRow(ctx, query).Scan(&next); err != nil {
-		return 0, fmt.Errorf("next review type sort: %w", err)
-	}
-	if next > maxSort {
-		return 0, contract.FieldError{Field: "sortOrder"}
-	}
-	return next, nil
-}
-
-func (r *Repository) exec(ctx context.Context, sql string, args ...any) error {
-	if tx, ok := transaction.TxFromContext(ctx); ok {
-		_, err := tx.Exec(ctx, sql, args...)
-		return err
-	}
-	if r == nil || r.pool == nil {
-		return contract.ErrInvalid
-	}
-	_, err := r.pool.Exec(ctx, sql, args...)
-	return err
 }
 
 func (r *Repository) queryRow(ctx context.Context, sql string, args ...any) pgx.Row {

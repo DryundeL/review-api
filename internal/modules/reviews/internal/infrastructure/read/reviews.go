@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/ports"
 )
@@ -19,7 +20,10 @@ const maxListLimit = 50
 // spoilersExistSQL is true when the public body has a ||...|| pair.
 const spoilersExistSQL = `(r.body ~ '\|\|.*\|\|') AS has_spoilers`
 
-const mediaObjectSelectSQL = `mo.id, mo.title, mo.type, mo.poster_url`
+const mediaObjectSelectSQL = `mo.id, mo.title, COALESCE(mo.original_title, ''), mo.type, mo.poster_url`
+
+// catalogJoinSQL resolves the polymorphic reference through the catalog_items view.
+const catalogJoinSQL = `INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id`
 
 const unpublishedChangesSQL = `(r.published_revision IS NOT NULL AND r.published_revision <> r.revision) AS has_unpublished_changes`
 
@@ -51,7 +55,7 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 			(SELECT COUNT(*) FROM review_views v WHERE v.review_id = r.id) AS views_count,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		` + catalogJoinSQL + `
 		INNER JOIN users u ON u.id = r.author_id
 		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
 		WHERE r.id = $1
@@ -67,31 +71,35 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 	return item, nil
 }
 
-func (r *ReviewRepository) ListByMedia(ctx context.Context, mediaObjectID, viewerID uuid.UUID, limit int) ([]ports.Review, error) {
-	if mediaObjectID == uuid.Nil {
+func (r *ReviewRepository) ListByMedia(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID, limit int) ([]ports.Review, error) {
+	if !catalogcontract.IsType(media.Type) {
+		return nil, contract.FieldError{Field: "mediaObjectType"}
+	}
+	if media.ID == uuid.Nil {
 		return nil, contract.FieldError{Field: "mediaObjectId"}
 	}
-	return r.listByMedia(ctx, mediaObjectID, viewerID, limit, false)
+	return r.listByMedia(ctx, media, viewerID, limit, false)
 }
 
-func (r *ReviewRepository) TopByMedia(ctx context.Context, mediaObjectID, viewerID uuid.UUID) ([]ports.Review, error) {
+func (r *ReviewRepository) TopByMedia(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID) ([]ports.Review, error) {
 	if r == nil || r.pool == nil {
 		return nil, contract.ErrInvalid
 	}
-	if mediaObjectID == uuid.Nil {
+	if !catalogcontract.IsType(media.Type) || media.ID == uuid.Nil {
 		return nil, contract.ErrNotFound
 	}
 	var exists bool
-	if err := r.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM media_objects WHERE id = $1)", mediaObjectID).Scan(&exists); err != nil {
+	const existsSQL = `SELECT EXISTS (SELECT 1 FROM catalog_items WHERE type = $1 AND id = $2)`
+	if err := r.pool.QueryRow(ctx, existsSQL, media.Type, media.ID).Scan(&exists); err != nil {
 		return nil, fmt.Errorf("check media object: %w", err)
 	}
 	if !exists {
 		return nil, contract.ErrNotFound
 	}
-	return r.listByMedia(ctx, mediaObjectID, viewerID, 5, true)
+	return r.listByMedia(ctx, media, viewerID, 5, true)
 }
 
-func (r *ReviewRepository) listByMedia(ctx context.Context, mediaObjectID, viewerID uuid.UUID, limit int, top bool) ([]ports.Review, error) {
+func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID, limit int, top bool) ([]ports.Review, error) {
 	order := "r.created_at DESC"
 	if top {
 		order = "r.likes_count DESC, r.created_at DESC, r.id DESC"
@@ -106,13 +114,13 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, mediaObjectID, viewe
 			(SELECT COUNT(*) FROM review_views v WHERE v.review_id = r.id) AS views_count,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		`+catalogJoinSQL+`
 		INNER JOIN users u ON u.id = r.author_id
 		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
-		WHERE r.media_object_id = $1 AND r.status = 'published'
+		WHERE r.reviewable_type = $4 AND r.reviewable_id = $1 AND r.status = 'published'
 		ORDER BY `+order+`
 		LIMIT $3
-	`, mediaObjectID, viewerID, limit)
+	`, media.ID, viewerID, limit, media.Type)
 }
 
 func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID uuid.UUID, publishedOnly bool, limit int) ([]ports.Review, error) {
@@ -137,7 +145,7 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 			(SELECT COUNT(*) FROM review_views v WHERE v.review_id = r.id) AS views_count,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		`+catalogJoinSQL+`
 		INNER JOIN users u ON u.id = r.author_id
 		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
 		WHERE r.author_id = $1`+statusFilter+`
@@ -146,14 +154,16 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 	`, authorID, viewerID, limit)
 }
 
-func (r *ReviewRepository) list(ctx context.Context, query string, filterID, viewerID uuid.UUID, limit int) ([]ports.Review, error) {
+// list runs query with $1=filterID, $2=viewerID, $3=limit and any extra filter args from $4 on.
+func (r *ReviewRepository) list(ctx context.Context, query string, filterID, viewerID uuid.UUID, limit int, extra ...any) ([]ports.Review, error) {
 	if r == nil || r.pool == nil {
 		return nil, contract.ErrInvalid
 	}
 	if limit <= 0 || limit > maxListLimit {
 		limit = 20
 	}
-	rows, err := r.pool.Query(ctx, query, filterID, viewerID, limit)
+	args := append([]any{filterID, viewerID, limit}, extra...)
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list reviews: %w", err)
 	}
@@ -178,7 +188,7 @@ func scanReview(row pgx.Row) (ports.Review, error) {
 	err := row.Scan(
 		&item.ID, &item.AuthorID, &item.Author.Username, &item.Author.PhotoURL, &item.Author.IsFollowing,
 		&item.Author.AvatarFrame, &item.Author.Backdrop,
-		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.Type, &poster,
+		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Title, &item.Rating, &item.Status, &item.Body,
 		&item.LikesCount, &item.DislikesCount, &item.ViewsCount,
 		&item.ViewerIsLike,
@@ -199,7 +209,7 @@ func scanListReview(row pgx.Row) (ports.Review, error) {
 	err := row.Scan(
 		&item.ID, &item.AuthorID, &item.Author.Username, &item.Author.PhotoURL,
 		&item.Author.AvatarFrame, &item.Author.Backdrop,
-		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.Type, &poster,
+		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Title, &item.Rating, &item.Status,
 		&item.HasSpoilers, &item.HasUnpublishedChanges,
 		&item.LikesCount, &item.DislikesCount, &item.ViewsCount,
@@ -229,11 +239,15 @@ func (r *ReviewRepository) Editor(ctx context.Context, id, authorID uuid.UUID) (
 	return r.editor(ctx, `r.id = $1 AND r.author_id = $2`, id, authorID)
 }
 
-func (r *ReviewRepository) EditorByMedia(ctx context.Context, authorID, mediaObjectID uuid.UUID) (ports.EditorReview, error) {
-	return r.editor(ctx, `r.media_object_id = $1 AND r.author_id = $2`, mediaObjectID, authorID)
+func (r *ReviewRepository) EditorByMedia(ctx context.Context, authorID uuid.UUID, media catalogcontract.Key) (ports.EditorReview, error) {
+	if !catalogcontract.IsType(media.Type) {
+		return ports.EditorReview{}, contract.ErrNotFound
+	}
+	return r.editor(ctx, `r.reviewable_type = $3 AND r.reviewable_id = $1 AND r.author_id = $2`, media.ID, authorID, media.Type)
 }
 
-func (r *ReviewRepository) editor(ctx context.Context, where string, filterID, authorID uuid.UUID) (ports.EditorReview, error) {
+// editor runs the lookup with $1=filterID, $2=authorID and any extra filter args from $3 on.
+func (r *ReviewRepository) editor(ctx context.Context, where string, filterID, authorID uuid.UUID, extra ...any) (ports.EditorReview, error) {
 	if r == nil || r.pool == nil || filterID == uuid.Nil || authorID == uuid.Nil {
 		return ports.EditorReview{}, contract.ErrNotFound
 	}
@@ -241,12 +255,13 @@ func (r *ReviewRepository) editor(ctx context.Context, where string, filterID, a
 		SELECT r.id, ` + mediaObjectSelectSQL + `, r.status, r.draft_title, r.draft_rating, r.draft_body,
 			r.revision, ` + unpublishedChangesSQL + `, r.published_at
 		FROM reviews r
-		INNER JOIN media_objects mo ON mo.id = r.media_object_id
+		` + catalogJoinSQL + `
 		WHERE ` + where
 	var item ports.EditorReview
 	var poster *string
-	err := r.pool.QueryRow(ctx, query, filterID, authorID).Scan(
-		&item.ID, &item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.Type, &poster,
+	args := append([]any{filterID, authorID}, extra...)
+	err := r.pool.QueryRow(ctx, query, args...).Scan(
+		&item.ID, &item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Status, &item.Title, &item.Rating, &item.Body,
 		&item.Revision, &item.HasUnpublishedChanges, &item.PublishedAt,
 	)

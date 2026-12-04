@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/command"
 	"review-api/internal/modules/reviews/internal/application/query"
@@ -20,6 +21,7 @@ import (
 	outboxpub "review-api/internal/modules/reviews/internal/infrastructure/outbox"
 	"review-api/internal/modules/reviews/internal/infrastructure/read"
 	"review-api/internal/modules/reviews/internal/infrastructure/write"
+	"review-api/internal/platform/database"
 	"review-api/internal/platform/outbox"
 	"review-api/internal/platform/transaction"
 	"review-api/migrations"
@@ -99,6 +101,10 @@ func TestReviewEditorIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT published_revision FROM reviews WHERE id=$1`, draft).Scan(&pubRev); err != nil || pubRev != nil {
 		t.Fatalf("draft got a public version: %v %v", pubRev, err)
 	}
+	// Per-type catalog: reviews reference (type, id).
+	if err := database.MigrateUp(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 
 	writer, reader := write.NewReviewRepository(pool), read.NewReviewRepository(pool)
 	tx := transaction.NewPgxManager(pool)
@@ -113,14 +119,36 @@ func TestReviewEditorIntegration(t *testing.T) {
 		t.Fatalf("migrated read: %+v %v", item, err)
 	}
 	// Existing draft is returned, not duplicated or overwritten.
-	existing, created, err := create.Handle(ctx, author, media2, domain.Draft{Body: "<p>другое</p>"})
+	existing, created, err := create.Handle(ctx, author, catalogcontract.Key{Type: "movie", ID: media2}, domain.Draft{Body: "<p>другое</p>"})
 	if err != nil || created || existing.ID != draft || existing.Title != "Draft" {
 		t.Fatalf("create over existing: %+v created=%v %v", existing, created, err)
+	}
+	if existing.MediaObject.ID != media2 || existing.MediaObject.Type != "movie" || existing.MediaObject.Title != "Other" {
+		t.Fatalf("editor media object: %+v", existing.MediaObject)
+	}
+
+	// The id of a work of another type is not a reference: same answer as a missing work.
+	manga := uuid.New()
+	exec(`INSERT INTO manga (id,title,original_title,info) VALUES ($1,'Берсерк','Berserk','{"releaseStatus":"completed"}')`, manga)
+	var field contract.FieldError
+	for _, key := range []catalogcontract.Key{{Type: "movie", ID: manga}, {Type: "movie", ID: uuid.New()}} {
+		if _, _, err := create.Handle(ctx, author, key, domain.Draft{}); !errors.As(err, &field) || field.Field != "mediaObjectId" {
+			t.Fatalf("create on %+v: %v", key, err)
+		}
+	}
+	// Under its own type the manga is reviewable; a repeat create returns the same draft.
+	mangaReview, created, err := create.Handle(ctx, author, catalogcontract.Key{Type: "manga", ID: manga}, domain.Draft{})
+	if err != nil || !created || mangaReview.MediaObject.Type != "manga" || mangaReview.MediaObject.OriginalTitle != "Berserk" {
+		t.Fatalf("create on manga: %+v created=%v %v", mangaReview, created, err)
+	}
+	again, created, err := create.Handle(ctx, author, catalogcontract.Key{Type: "manga", ID: manga}, domain.Draft{Title: "x"})
+	if err != nil || created || again.ID != mangaReview.ID {
+		t.Fatalf("repeat create on manga: %+v created=%v %v", again, created, err)
 	}
 
 	// Concurrent first edit from two tabs yields one review.
 	media3 := uuid.New()
-	exec(`INSERT INTO media_objects (id,title,type,info) VALUES ($1,'New','movie','{"releaseStatus":"completed"}')`, media3)
+	exec(`INSERT INTO movies (id,title,info) VALUES ($1,'New','{"releaseStatus":"completed"}')`, media3)
 	var wg sync.WaitGroup
 	ids := make([]uuid.UUID, 8)
 	errs := make([]error, 8)
@@ -128,7 +156,7 @@ func TestReviewEditorIntegration(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			out, _, err := create.Handle(ctx, author, media3, domain.Draft{})
+			out, _, err := create.Handle(ctx, author, catalogcontract.Key{Type: "movie", ID: media3}, domain.Draft{})
 			ids[i], errs[i] = out.ID, err
 		}(i)
 	}
@@ -186,6 +214,13 @@ func TestReviewEditorIntegration(t *testing.T) {
 	}
 	if n := countEvents(); n != 1 {
 		t.Fatalf("published events=%d", n)
+	}
+	var payloadType, payloadID string
+	if err := pool.QueryRow(ctx, `SELECT payload->>'mediaType', payload->>'mediaObjectId' FROM outbox_messages WHERE event_name=$1 AND aggregate_id=$2`, contract.EventPublished, newID.String()).Scan(&payloadType, &payloadID); err != nil {
+		t.Fatal(err)
+	}
+	if payloadType != "movie" || payloadID != media3.String() {
+		t.Fatalf("published payload: type=%q id=%q", payloadType, payloadID)
 	}
 
 	// Edits of a public review stay private until "Обновить публикацию".

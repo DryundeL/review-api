@@ -97,9 +97,10 @@ func (h *CreateReportHandler) Handle(
 			return err
 		}
 		return h.publisher.Publish(txCtx, contract.EventUnpublished, item.ID.String(), map[string]string{
-			"id":            item.ID.String(),
-			"authorId":      item.AuthorID.String(),
-			"mediaObjectId": item.MediaObjectID.String(),
+			"id":              item.ID.String(),
+			"authorId":        item.AuthorID.String(),
+			"mediaObjectType": item.MediaObject.Type,
+			"mediaObjectId":   item.MediaObject.ID.String(),
 		})
 	})
 	if err != nil {

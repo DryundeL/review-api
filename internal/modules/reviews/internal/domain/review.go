@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	htmlparser "golang.org/x/net/html"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 )
 
@@ -36,7 +37,7 @@ const (
 type Review struct {
 	ID                uuid.UUID
 	AuthorID          uuid.UUID
-	MediaObjectID     uuid.UUID
+	MediaObject       catalogcontract.Key
 	Status            string
 	Title             string
 	Rating            *int16
@@ -52,24 +53,35 @@ type Draft struct {
 	Body   string
 }
 
-func NewReview(authorID, mediaObjectID uuid.UUID, draft Draft) (Review, error) {
+func NewReview(authorID uuid.UUID, media catalogcontract.Key, draft Draft) (Review, error) {
 	if authorID == uuid.Nil {
 		return Review{}, contract.FieldError{Field: "authorId"}
 	}
-	if mediaObjectID == uuid.Nil {
-		return Review{}, contract.FieldError{Field: "mediaObjectId"}
+	if err := ValidateMedia(media); err != nil {
+		return Review{}, err
 	}
 	item := Review{
-		ID:            uuid.New(),
-		AuthorID:      authorID,
-		MediaObjectID: mediaObjectID,
-		Status:        StatusDraft,
+		ID:          uuid.New(),
+		AuthorID:    authorID,
+		MediaObject: media,
+		Status:      StatusDraft,
 	}
 	if err := item.apply(draft); err != nil {
 		return Review{}, err
 	}
 	item.Revision = 1
 	return item, nil
+}
+
+// ValidateMedia rejects a key that cannot address a catalog work.
+func ValidateMedia(media catalogcontract.Key) error {
+	if !catalogcontract.IsType(media.Type) {
+		return contract.FieldError{Field: "mediaObjectType"}
+	}
+	if media.ID == uuid.Nil {
+		return contract.FieldError{Field: "mediaObjectId"}
+	}
+	return nil
 }
 
 // SaveDraft replaces the working version and bumps the revision. The public version is untouched.
@@ -120,7 +132,7 @@ func (r *Review) apply(draft Draft) error {
 	if err != nil {
 		return err
 	}
-	// mediaObjectId is fixed after create
+	// the media object is fixed after create
 	r.Title = title
 	r.Rating = draft.Rating
 	r.Body = body

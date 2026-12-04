@@ -37,7 +37,6 @@ type Module struct {
 	comments      *read.ReviewRepository
 
 	list          *query.ListTypesHandler
-	create        *command.CreateTypeHandler
 	update        *command.UpdateTypeHandler
 	createReview  *command.CreateReviewHandler
 	saveDraft     *command.SaveDraftHandler
@@ -73,7 +72,6 @@ func New(deps Dependencies) *Module {
 		comments:      reviewReader,
 
 		list:          query.NewListTypesHandler(typeReader),
-		create:        command.NewCreateTypeHandler(typeWriter),
 		update:        command.NewUpdateTypeHandler(typeWriter),
 		createReview:  command.NewCreateReviewHandler(reviewWriter, reviewReader),
 		saveDraft:     command.NewSaveDraftHandler(reviewWriter, reviewReader, tx),
@@ -158,7 +156,6 @@ func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) 
 		ListComments:  m.listComments,
 
 		ListTypes:     m.list,
-		CreateType:    m.create,
 		UpdateType:    m.update,
 		Statuses:      m.statusCatalog(),
 		CreateReview:  m.createReview,

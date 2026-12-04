@@ -27,12 +27,12 @@ func NewReviewRepository(pool *pgxpool.Pool) *ReviewRepository {
 
 func (r *ReviewRepository) Create(ctx context.Context, item domain.Review) (bool, error) {
 	const insertReview = `
-		INSERT INTO reviews (id, author_id, media_object_id, title, status, draft_title, draft_rating, draft_body, revision)
-		VALUES ($1, $2, $3, '', 'draft', $4, $5, $6, $7)
-		ON CONFLICT (author_id, media_object_id) DO NOTHING
+		INSERT INTO reviews (id, author_id, reviewable_type, reviewable_id, title, status, draft_title, draft_rating, draft_body, revision)
+		VALUES ($1, $2, $3, $4, '', 'draft', $5, $6, $7, $8)
+		ON CONFLICT (author_id, reviewable_type, reviewable_id) DO NOTHING
 	`
 	tag, err := r.execTag(ctx, insertReview,
-		item.ID, item.AuthorID, item.MediaObjectID, item.Title, item.Rating, item.Body, item.Revision,
+		item.ID, item.AuthorID, item.MediaObject.Type, item.MediaObject.ID, item.Title, item.Rating, item.Body, item.Revision,
 	)
 	if err != nil {
 		return false, mapReviewWriteError(err)
@@ -72,22 +72,6 @@ func (r *ReviewRepository) updateOne(ctx context.Context, query string, args ...
 	return nil
 }
 
-func (r *ReviewRepository) MediaType(ctx context.Context, mediaObjectID uuid.UUID) (string, error) {
-	if mediaObjectID == uuid.Nil {
-		return "", contract.FieldError{Field: "mediaObjectId"}
-	}
-	const q = `SELECT type FROM media_objects WHERE id = $1`
-	var mediaType string
-	err := r.queryRow(ctx, q, mediaObjectID).Scan(&mediaType)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", contract.FieldError{Field: "mediaObjectId"}
-	}
-	if err != nil {
-		return "", fmt.Errorf("media type: %w", err)
-	}
-	return mediaType, nil
-}
-
 func (r *ReviewRepository) Get(ctx context.Context, id uuid.UUID) (domain.Review, error) {
 	return r.get(ctx, id, false)
 }
@@ -101,7 +85,7 @@ func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, forUpdate bool
 		return domain.Review{}, contract.ErrNotFound
 	}
 	query := `
-		SELECT id, author_id, media_object_id, status, draft_title, draft_rating, draft_body,
+		SELECT id, author_id, reviewable_type, reviewable_id, status, draft_title, draft_rating, draft_body,
 			revision, published_revision
 		FROM reviews
 		WHERE id = $1
@@ -111,7 +95,7 @@ func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, forUpdate bool
 	}
 	var item domain.Review
 	err := r.queryRow(ctx, query, id).Scan(
-		&item.ID, &item.AuthorID, &item.MediaObjectID, &item.Status, &item.Title, &item.Rating, &item.Body,
+		&item.ID, &item.AuthorID, &item.MediaObject.Type, &item.MediaObject.ID, &item.Status, &item.Title, &item.Rating, &item.Body,
 		&item.Revision, &item.PublishedRevision,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -296,8 +280,11 @@ func mapReviewWriteError(err error) error {
 	switch pgErr.Code {
 	case "23503":
 		switch pgErr.ConstraintName {
-		case "reviews_media_object_id_fkey":
+		case "reviews_reviewable_fkey":
+			// Raised by the reference trigger: no work with this (type, id).
 			return contract.FieldError{Field: "mediaObjectId"}
+		case "reviews_reviewable_type_fkey":
+			return contract.FieldError{Field: "mediaObjectType"}
 		case "reviews_author_id_fkey", "review_votes_user_id_fkey", "review_views_user_id_fkey", "review_reports_reporter_id_fkey":
 			return contract.FieldError{Field: "userId"}
 		case "review_votes_review_id_fkey", "review_views_review_id_fkey", "review_reports_review_id_fkey":

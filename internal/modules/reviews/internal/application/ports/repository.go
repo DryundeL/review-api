@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/internal/domain"
 )
 
@@ -24,17 +25,16 @@ type Reader interface {
 }
 
 type Writer interface {
-	Create(ctx context.Context, item domain.ReviewType) error
 	Update(ctx context.Context, code string, label, labelEn *string, sortOrder *int, active *bool) (domain.ReviewType, error)
-	NextSort(ctx context.Context) (int, error)
 }
 
 // MediaObjectRef is a compact catalog title embedded in review responses.
 type MediaObjectRef struct {
-	ID        uuid.UUID
-	Title     string
-	Type      string
-	PosterURL string
+	ID            uuid.UUID
+	Title         string
+	OriginalTitle string
+	Type          string
+	PosterURL     string
 }
 
 // AuthorRef is the review author (TG nick may be empty).
@@ -110,7 +110,6 @@ type ReviewWriter interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 	Get(ctx context.Context, id uuid.UUID) (domain.Review, error)
 	GetForUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error)
-	MediaType(ctx context.Context, mediaObjectID uuid.UUID) (string, error)
 	UpsertVote(ctx context.Context, reviewID, userID uuid.UUID, isLike bool) error
 	InsertView(ctx context.Context, reviewID, userID uuid.UUID) (inserted bool, err error)
 	InsertReport(ctx context.Context, report Report) error
@@ -119,12 +118,12 @@ type ReviewWriter interface {
 }
 
 type ReviewReader interface {
-	TopByMedia(ctx context.Context, mediaObjectID, viewerID uuid.UUID) ([]Review, error)
+	TopByMedia(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID) ([]Review, error)
 	Get(ctx context.Context, id, viewerID uuid.UUID) (Review, error)
-	ListByMedia(ctx context.Context, mediaObjectID, viewerID uuid.UUID, limit int) ([]Review, error)
+	ListByMedia(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID, limit int) ([]Review, error)
 	ListByAuthor(ctx context.Context, authorID, viewerID uuid.UUID, publishedOnly bool, limit int) ([]Review, error)
 	Editor(ctx context.Context, id, authorID uuid.UUID) (EditorReview, error)
-	EditorByMedia(ctx context.Context, authorID, mediaObjectID uuid.UUID) (EditorReview, error)
+	EditorByMedia(ctx context.Context, authorID uuid.UUID, media catalogcontract.Key) (EditorReview, error)
 }
 
 type Publisher interface {

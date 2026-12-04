@@ -24,7 +24,7 @@ func Register(g *echo.Group, h *Handler, admin, auth echo.MiddlewareFunc, profil
 	g.GET("/profile/reviews", h.ListMyReviews, auth)
 	g.GET("/profiles/:id/reviews", h.ListUserReviews, profileMiddleware...)
 
-	g.GET("/media-objects/:id/top-reviews", h.TopReviews, opt)
+	g.GET("/media-objects/:type/:id/top-reviews", h.TopReviews, opt)
 	g.GET("/reviews", h.ListReviews, opt)
 	limit := middleware.BodyLimit(maxWriteBodyBytes)
 	g.GET("/reviews/draft", h.GetOwnReview, auth)
@@ -41,7 +41,6 @@ func Register(g *echo.Group, h *Handler, admin, auth echo.MiddlewareFunc, profil
 
 	adminGroup := g.Group("/admin/review-types", admin)
 	adminGroup.GET("", h.AdminList)
-	adminGroup.POST("", h.Create)
 	adminGroup.PATCH("/:code", h.Update)
 }
 

@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/ports"
 	"review-api/internal/modules/reviews/internal/domain"
@@ -41,11 +42,14 @@ func NewListReviewsHandler(repo ports.ReviewReader) *ListReviewsHandler {
 	return &ListReviewsHandler{repo: repo}
 }
 
-func (h *ListReviewsHandler) Handle(ctx context.Context, mediaObjectID, viewerID uuid.UUID, limit int) ([]ports.Review, error) {
+func (h *ListReviewsHandler) Handle(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID, limit int) ([]ports.Review, error) {
 	if h == nil || h.repo == nil {
 		return nil, contract.ErrInvalid
 	}
-	return h.repo.ListByMedia(ctx, mediaObjectID, viewerID, limit)
+	if err := domain.ValidateMedia(media); err != nil {
+		return nil, err
+	}
+	return h.repo.ListByMedia(ctx, media, viewerID, limit)
 }
 
 func (h *ListReviewsHandler) ByAuthor(ctx context.Context, authorID, viewerID uuid.UUID, publishedOnly bool, limit int) ([]ports.Review, error) {
@@ -56,14 +60,14 @@ func (h *ListReviewsHandler) ByAuthor(ctx context.Context, authorID, viewerID uu
 }
 
 // TopByMedia returns at most five published reviews, ranked by likes.
-func (h *ListReviewsHandler) TopByMedia(ctx context.Context, mediaObjectID, viewerID uuid.UUID) ([]ports.Review, error) {
+func (h *ListReviewsHandler) TopByMedia(ctx context.Context, media catalogcontract.Key, viewerID uuid.UUID) ([]ports.Review, error) {
 	if h == nil || h.repo == nil {
 		return nil, contract.ErrInvalid
 	}
-	if mediaObjectID == uuid.Nil {
+	if domain.ValidateMedia(media) != nil {
 		return nil, contract.ErrNotFound
 	}
-	return h.repo.TopByMedia(ctx, mediaObjectID, viewerID)
+	return h.repo.TopByMedia(ctx, media, viewerID)
 }
 
 type EditorReviewHandler struct {
@@ -75,12 +79,12 @@ func NewEditorReviewHandler(repo ports.ReviewReader) *EditorReviewHandler {
 }
 
 // ByMedia finds the author's own review of a media object; 404 when there is none yet.
-func (h *EditorReviewHandler) ByMedia(ctx context.Context, authorID, mediaObjectID uuid.UUID) (ports.EditorReview, error) {
+func (h *EditorReviewHandler) ByMedia(ctx context.Context, authorID uuid.UUID, media catalogcontract.Key) (ports.EditorReview, error) {
 	if h == nil || h.repo == nil {
 		return ports.EditorReview{}, contract.ErrInvalid
 	}
-	if mediaObjectID == uuid.Nil {
-		return ports.EditorReview{}, contract.FieldError{Field: "mediaObjectId"}
+	if err := domain.ValidateMedia(media); err != nil {
+		return ports.EditorReview{}, err
 	}
-	return h.repo.EditorByMedia(ctx, authorID, mediaObjectID)
+	return h.repo.EditorByMedia(ctx, authorID, media)
 }

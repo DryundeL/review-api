@@ -50,15 +50,11 @@ func (h *PublishReviewHandler) Handle(ctx context.Context, reviewID, authorID uu
 		if wasPublished {
 			return nil
 		}
-		mediaType, err := h.repo.MediaType(txCtx, item.MediaObjectID)
-		if err != nil {
-			return err
-		}
 		return h.publisher.Publish(txCtx, contract.EventPublished, item.ID.String(), map[string]string{
 			"id":            item.ID.String(),
 			"authorId":      item.AuthorID.String(),
-			"mediaObjectId": item.MediaObjectID.String(),
-			"mediaType":     mediaType,
+			"mediaObjectId": item.MediaObject.ID.String(),
+			"mediaType":     item.MediaObject.Type,
 		})
 	})
 	if err != nil {

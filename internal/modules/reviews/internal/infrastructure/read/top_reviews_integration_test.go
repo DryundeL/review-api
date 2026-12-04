@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/platform/database"
 	"review-api/migrations"
@@ -70,14 +71,14 @@ func TestTopByMediaIntegration(t *testing.T) {
 	}
 	var genre, status string
 	var year int
-	if err := pool.QueryRow(ctx, `SELECT info->>'genre',(info->>'releaseYear')::int,info->>'releaseStatus' FROM media_objects WHERE id=$1`, mediaID).Scan(&genre, &year, &status); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT info->>'genre',(info->>'releaseYear')::int,info->>'releaseStatus' FROM movies WHERE id=$1`, mediaID).Scan(&genre, &year, &status); err != nil {
 		t.Fatal(err)
 	}
 	if genre != "sci-fi" || year != 1999 || status != "completed" {
 		t.Fatalf("metadata lost: %s %d %s", genre, year, status)
 	}
 	for _, info := range []string{`{}`, `null`, `[]`, `{"releaseStatus":"bad"}`, `{"releaseStatus":null}`, `{"releaseStatus":"completed","releaseYear":1700}`, `{"releaseStatus":"completed","genre":1}`} {
-		if _, err := pool.Exec(ctx, `UPDATE media_objects SET info=$1::json WHERE id=$2`, info, mediaID); err == nil {
+		if _, err := pool.Exec(ctx, `UPDATE movies SET info=$1::json WHERE id=$2`, info, mediaID); err == nil {
 			t.Fatalf("accepted invalid info: %s", info)
 		}
 	}
@@ -98,7 +99,7 @@ func TestTopByMediaIntegration(t *testing.T) {
 		if i == 8 {
 			target = otherID
 		}
-		exec(`INSERT INTO reviews (id,author_id,media_object_id,title,rating,status,likes_count,created_at) VALUES ($1,$2,$3,'Review',8,$4,$5,'2026-01-01'::timestamptz - $5::int * interval '1 second')`, review, author, target, publication, i)
+		exec(`INSERT INTO reviews (id,author_id,reviewable_type,reviewable_id,title,rating,status,likes_count,created_at) VALUES ($1,$2,'movie',$3,'Review',8,$4,$5,'2026-01-01'::timestamptz - $5::int * interval '1 second')`, review, author, target, publication, i)
 		for j := 0; j < i; j++ {
 			user := uuid.New()
 			exec(`INSERT INTO users (id,telegram_id,first_name) VALUES ($1,$2,'Liker')`, user, 1000+i*10+j)
@@ -109,8 +110,14 @@ func TestTopByMediaIntegration(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO review_votes (review_id,user_id,is_like) VALUES ($1,$2,false)`, expected[0], voter)
+	// Same UUID in another type table is another work: its reviews never leak into the movie's top.
+	mangaAuthor, mangaReview := uuid.New(), uuid.New()
+	exec(`INSERT INTO manga (id,title,info) VALUES ($1,'Twin','{"releaseStatus":"ongoing"}')`, mediaID)
+	exec(`INSERT INTO users (id,telegram_id,first_name) VALUES ($1,999,'Manga')`, mangaAuthor)
+	exec(`INSERT INTO reviews (id,author_id,reviewable_type,reviewable_id,title,rating,status,likes_count) VALUES ($1,$2,'manga',$3,'Manga',9,'published',100)`, mangaReview, mangaAuthor, mediaID)
+	movie := catalogcontract.Key{Type: "movie", ID: mediaID}
 	repo := NewReviewRepository(pool)
-	items, err := repo.TopByMedia(ctx, mediaID, voter)
+	items, err := repo.TopByMedia(ctx, movie, voter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,23 +132,32 @@ func TestTopByMediaIntegration(t *testing.T) {
 	if items[0].ViewerIsLike == nil || *items[0].ViewerIsLike {
 		t.Fatal("viewer dislike missing")
 	}
-	if _, err := repo.TopByMedia(ctx, uuid.New(), uuid.Nil); !errors.Is(err, contract.ErrNotFound) {
-		t.Fatalf("missing media: %v", err)
+	if items[0].MediaObject.Type != "movie" || items[0].MediaObject.Title != "Matrix" {
+		t.Fatalf("media object: %+v", items[0].MediaObject)
+	}
+	items, err = repo.TopByMedia(ctx, catalogcontract.Key{Type: "manga", ID: mediaID}, uuid.Nil)
+	if err != nil || len(items) != 1 || items[0].ID != mangaReview || items[0].MediaObject.Title != "Twin" {
+		t.Fatalf("manga top: %+v %v", items, err)
+	}
+	for _, key := range []catalogcontract.Key{{Type: "movie", ID: uuid.New()}, {Type: "book", ID: mediaID}} {
+		if _, err := repo.TopByMedia(ctx, key, uuid.Nil); !errors.Is(err, contract.ErrNotFound) {
+			t.Fatalf("missing media %+v: %v", key, err)
+		}
 	}
 	empty := uuid.New()
-	exec(`INSERT INTO media_objects (id,title,type,info) VALUES ($1,'Empty','movie','{"releaseStatus":"announced"}')`, empty)
-	items, err = repo.TopByMedia(ctx, empty, uuid.Nil)
+	exec(`INSERT INTO movies (id,title,info) VALUES ($1,'Empty','{"releaseStatus":"announced"}')`, empty)
+	items, err = repo.TopByMedia(ctx, catalogcontract.Key{Type: "movie", ID: empty}, uuid.Nil)
 	if err != nil || len(items) != 0 {
 		t.Fatalf("empty: %+v %v", items, err)
 	}
 	// Equal likes use creation time, then UUID as a deterministic tie breaker.
-	exec(`UPDATE reviews SET likes_count=0 WHERE media_object_id=$1`, mediaID)
-	items, err = repo.TopByMedia(ctx, mediaID, uuid.Nil)
+	exec(`UPDATE reviews SET likes_count=0 WHERE reviewable_type='movie' AND reviewable_id=$1`, mediaID)
+	items, err = repo.TopByMedia(ctx, movie, uuid.Nil)
 	if err != nil || len(items) != 5 || items[0].ID != newest {
 		t.Fatalf("creation time tie breaker: %+v %v", items, err)
 	}
-	exec(`UPDATE reviews SET likes_count=0,created_at='2026-01-01' WHERE media_object_id=$1`, mediaID)
-	items, err = repo.TopByMedia(ctx, mediaID, uuid.Nil)
+	exec(`UPDATE reviews SET likes_count=0,created_at='2026-01-01' WHERE reviewable_type='movie' AND reviewable_id=$1`, mediaID)
+	items, err = repo.TopByMedia(ctx, movie, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +166,9 @@ func TestTopByMediaIntegration(t *testing.T) {
 			t.Fatal("unstable tie order")
 		}
 	}
+	// Rollback merges type tables and refuses a duplicate id.
+	exec(`DELETE FROM reviews WHERE id=$1`, mangaReview)
+	exec(`DELETE FROM manga WHERE id=$1`, mediaID)
 	if err := goose.DownToContext(ctx, db, ".", 19); err != nil {
 		t.Fatal(err)
 	}

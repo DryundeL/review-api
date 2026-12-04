@@ -39,7 +39,6 @@ type Handler struct {
 	listComments  *query.ListCommentsHandler
 
 	list          *query.ListTypesHandler
-	create        *command.CreateTypeHandler
 	update        *command.UpdateTypeHandler
 	statuses      StatusCatalog
 	createReview  *command.CreateReviewHandler
@@ -61,7 +60,6 @@ type HandlerDeps struct {
 	ListComments  *query.ListCommentsHandler
 
 	ListTypes     *query.ListTypesHandler
-	CreateType    *command.CreateTypeHandler
 	UpdateType    *command.UpdateTypeHandler
 	Statuses      StatusCatalog
 	CreateReview  *command.CreateReviewHandler
@@ -84,7 +82,6 @@ func NewHandler(deps HandlerDeps) *Handler {
 		listComments:  deps.ListComments,
 
 		list:          deps.ListTypes,
-		create:        deps.CreateType,
 		update:        deps.UpdateType,
 		statuses:      deps.Statuses,
 		createReview:  deps.CreateReview,
@@ -129,19 +126,6 @@ func (h *Handler) AdminList(c echo.Context) error {
 	return c.JSON(http.StatusOK, listResponse{Items: adminTypes(items)})
 }
 
-func (h *Handler) Create(c echo.Context) error {
-	var body typeBody
-	if err := c.Bind(&body); err != nil {
-		return httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
-	}
-	item, err := h.create.Handle(c.Request().Context(), body.Code, body.Label, body.labelEn(), body.SortOrder, body.IsActive)
-	if err != nil {
-		return mapError(err)
-	}
-	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusCreated, adminType(item))
-}
-
 func (h *Handler) Update(c echo.Context) error {
 	var body typeBody
 	if err := c.Bind(&body); err != nil {
@@ -156,19 +140,11 @@ func (h *Handler) Update(c echo.Context) error {
 }
 
 type typeBody struct {
-	Code  string `json:"code"`
 	Label string `json:"label"`
-	// LabelEn is optional; on PATCH an empty string removes the translation.
+	// LabelEn is optional; an empty string removes the translation.
 	LabelEn   *string `json:"labelEn"`
 	SortOrder *int    `json:"sortOrder"`
 	IsActive  *bool   `json:"isActive"`
-}
-
-func (b typeBody) labelEn() string {
-	if b.LabelEn == nil {
-		return ""
-	}
-	return *b.LabelEn
 }
 
 func (b typeBody) LabelPtr() *string {

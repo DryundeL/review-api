@@ -55,3 +55,7 @@ func (h *UpdateTypeHandler) Handle(ctx context.Context, code string, label, labe
 	}
 	return toType(item), nil
 }
+
+func toType(item domain.ReviewType) ports.Type {
+	return ports.Type{ImageURL: item.ImageURL, Code: item.Code, Label: item.Label, LabelEn: item.LabelEn, SortOrder: item.SortOrder, IsActive: item.IsActive}
+}

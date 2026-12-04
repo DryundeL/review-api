@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 )
 
@@ -78,20 +79,35 @@ func TestBodyTextLimit(t *testing.T) {
 }
 
 func TestNewReviewAllowsEmptyDraft(t *testing.T) {
-	item, err := NewReview(uuid.New(), uuid.New(), Draft{})
+	item, err := NewReview(uuid.New(), testMedia(), Draft{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if item.Status != StatusDraft || item.Rating != nil || item.Title != "" || item.Revision != 1 {
 		t.Fatalf("unexpected: %+v", item)
 	}
-	if _, err := NewReview(uuid.New(), uuid.Nil, Draft{}); err == nil {
-		t.Fatal("media required")
+	for _, media := range []struct {
+		key   catalogcontract.Key
+		field string
+	}{
+		{catalogcontract.Key{Type: "movie"}, "mediaObjectId"},
+		{catalogcontract.Key{ID: uuid.New()}, "mediaObjectType"},
+		{catalogcontract.Key{Type: "Movie", ID: uuid.New()}, "mediaObjectType"},
+	} {
+		_, err := NewReview(uuid.New(), media.key, Draft{})
+		var field contract.FieldError
+		if !errors.As(err, &field) || field.Field != media.field {
+			t.Fatalf("media %+v: %v", media.key, err)
+		}
 	}
 }
 
+func testMedia() catalogcontract.Key {
+	return catalogcontract.Key{Type: "movie", ID: uuid.New()}
+}
+
 func TestDraftValidation(t *testing.T) {
-	item, _ := NewReview(uuid.New(), uuid.New(), Draft{})
+	item, _ := NewReview(uuid.New(), testMedia(), Draft{})
 	fieldErr(t, item.SaveDraft(Draft{Title: "ok <b>no</b>"}), "title", ReasonInvalid)
 	fieldErr(t, item.SaveDraft(Draft{Title: strings.Repeat("я", 257)}), "title", ReasonTooLong)
 	fieldErr(t, item.SaveDraft(Draft{Rating: rating(0)}), "rating", ReasonInvalid)
@@ -109,7 +125,7 @@ func TestDraftValidation(t *testing.T) {
 
 func TestPublish(t *testing.T) {
 	newItem := func(d Draft) Review {
-		item, err := NewReview(uuid.New(), uuid.New(), d)
+		item, err := NewReview(uuid.New(), testMedia(), d)
 		if err != nil {
 			t.Fatal(err)
 		}

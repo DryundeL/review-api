@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/ports"
 	"review-api/internal/modules/reviews/internal/domain"
@@ -22,11 +23,11 @@ func NewCreateReviewHandler(repo ports.ReviewWriter, reader ports.ReviewReader) 
 
 // Handle creates a draft on the first edit. If the author already has a review of this
 // media object (another tab, retry), it returns that review untouched and created=false.
-func (h *CreateReviewHandler) Handle(ctx context.Context, authorID, mediaObjectID uuid.UUID, draft domain.Draft) (ports.EditorReview, bool, error) {
+func (h *CreateReviewHandler) Handle(ctx context.Context, authorID uuid.UUID, media catalogcontract.Key, draft domain.Draft) (ports.EditorReview, bool, error) {
 	if h == nil || h.repo == nil || h.reader == nil {
 		return ports.EditorReview{}, false, contract.ErrInvalid
 	}
-	item, err := domain.NewReview(authorID, mediaObjectID, draft)
+	item, err := domain.NewReview(authorID, media, draft)
 	if err != nil {
 		return ports.EditorReview{}, false, err
 	}
@@ -34,7 +35,7 @@ func (h *CreateReviewHandler) Handle(ctx context.Context, authorID, mediaObjectI
 	if err != nil {
 		return ports.EditorReview{}, false, fmt.Errorf("create review: %w", err)
 	}
-	out, err := h.reader.EditorByMedia(ctx, authorID, mediaObjectID)
+	out, err := h.reader.EditorByMedia(ctx, authorID, media)
 	if err != nil {
 		return ports.EditorReview{}, false, fmt.Errorf("create review read: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/ports"
 	"review-api/internal/modules/reviews/internal/domain"
@@ -32,11 +33,14 @@ func (f reportFakeReasons) IsActive(_ context.Context, code string) (bool, error
 }
 
 type reportFakePublisher struct {
-	events []string
+	events   []string
+	payloads []map[string]string
 }
 
-func (p *reportFakePublisher) Publish(_ context.Context, eventName, _ string, _ any) error {
+func (p *reportFakePublisher) Publish(_ context.Context, eventName, _ string, payload any) error {
 	p.events = append(p.events, eventName)
+	m, _ := payload.(map[string]string)
+	p.payloads = append(p.payloads, m)
 	return nil
 }
 
@@ -60,7 +64,6 @@ func (r *reportFakeRepo) GetForUpdate(context.Context, uuid.UUID) (domain.Review
 	}
 	return r.review, nil
 }
-func (r *reportFakeRepo) MediaType(context.Context, uuid.UUID) (string, error)         { return "manga", nil }
 func (r *reportFakeRepo) UpsertVote(context.Context, uuid.UUID, uuid.UUID, bool) error { return nil }
 func (r *reportFakeRepo) InsertView(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 	return false, nil
@@ -109,8 +112,9 @@ func TestCreateReportUnpublishesAtThreshold(t *testing.T) {
 	t.Parallel()
 	authorID := uuid.New()
 	reviewID := uuid.New()
+	media := catalogcontract.Key{Type: "manga", ID: uuid.New()}
 	repo := &reportFakeRepo{review: domain.Review{
-		ID: reviewID, AuthorID: authorID, MediaObjectID: uuid.New(), Status: domain.StatusPublished,
+		ID: reviewID, AuthorID: authorID, MediaObject: media, Status: domain.StatusPublished,
 	}}
 	pub := &reportFakePublisher{}
 	h := newReportHandler(repo, 2, pub)
@@ -126,6 +130,9 @@ func TestCreateReportUnpublishesAtThreshold(t *testing.T) {
 	}
 	if !repo.unpublished || len(pub.events) != 1 || pub.events[0] != contract.EventUnpublished {
 		t.Fatalf("unpublished=%v events=%v", repo.unpublished, pub.events)
+	}
+	if p := pub.payloads[0]; p["mediaObjectType"] != "manga" || p["mediaObjectId"] != media.ID.String() {
+		t.Fatalf("payload=%v", p)
 	}
 }
 

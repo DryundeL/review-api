@@ -11,6 +11,7 @@ import (
 
 	"review-api/internal/http/httperr"
 	authcontract "review-api/internal/modules/auth/contract"
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	gamificationcontract "review-api/internal/modules/gamification/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/ports"
@@ -23,10 +24,11 @@ const maxWriteBodyBytes = "256K"
 
 // Only editable fields are bound; author, status and counters never come from the client.
 type createReviewBody struct {
-	MediaObjectID string `json:"mediaObjectId"`
-	Title         string `json:"title"`
-	Rating        *int16 `json:"rating"`
-	Body          string `json:"body"`
+	MediaObjectType string `json:"mediaObjectType"`
+	MediaObjectID   string `json:"mediaObjectId"`
+	Title           string `json:"title"`
+	Rating          *int16 `json:"rating"`
+	Body            string `json:"body"`
 }
 
 type saveDraftBody struct {
@@ -120,15 +122,15 @@ func (h *Handler) GetOwnReview(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	mediaID, err := uuid.Parse(c.QueryParam("mediaObjectId"))
-	if err != nil {
-		return mapReviewError(contract.FieldError{Field: "mediaObjectId"})
-	}
-	item, err := h.editorReview.ByMedia(c.Request().Context(), userID, mediaID)
+	media, err := queryMediaKey(c)
 	if err != nil {
 		return mapReviewError(err)
 	}
-	return c.JSON(http.StatusOK, editorResponse(item))
+	item, err := h.editorReview.ByMedia(c.Request().Context(), userID, media)
+	if err != nil {
+		return mapReviewError(err)
+	}
+	return c.JSON(http.StatusOK, editorResponse(item, requestLocale(c)))
 }
 
 func (h *Handler) CreateReview(c echo.Context) error {
@@ -141,12 +143,12 @@ func (h *Handler) CreateReview(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return bindError(err)
 	}
-	mediaID, err := uuid.Parse(body.MediaObjectID)
+	media, err := parseMediaKey(body.MediaObjectType, body.MediaObjectID)
 	if err != nil {
-		return mapReviewError(contract.FieldError{Field: "mediaObjectId"})
+		return mapReviewError(err)
 	}
 	draft := domain.Draft{Title: body.Title, Rating: body.Rating, Body: body.Body}
-	item, created, err := h.createReview.Handle(c.Request().Context(), userID, mediaID, draft)
+	item, created, err := h.createReview.Handle(c.Request().Context(), userID, media, draft)
 	if err != nil {
 		return mapReviewError(err)
 	}
@@ -154,7 +156,7 @@ func (h *Handler) CreateReview(c echo.Context) error {
 	if created {
 		status = http.StatusCreated
 	}
-	return c.JSON(status, editorResponse(item))
+	return c.JSON(status, editorResponse(item, requestLocale(c)))
 }
 
 func (h *Handler) SaveReviewDraft(c echo.Context) error {
@@ -176,7 +178,7 @@ func (h *Handler) SaveReviewDraft(c echo.Context) error {
 	if err != nil {
 		return mapReviewError(err)
 	}
-	return c.JSON(http.StatusOK, editorResponse(item))
+	return c.JSON(http.StatusOK, editorResponse(item, requestLocale(c)))
 }
 
 func (h *Handler) PublishReview(c echo.Context) error {
@@ -197,7 +199,7 @@ func (h *Handler) PublishReview(c echo.Context) error {
 	if err != nil {
 		return mapReviewError(err)
 	}
-	return c.JSON(http.StatusOK, editorResponse(item))
+	return c.JSON(http.StatusOK, editorResponse(item, requestLocale(c)))
 }
 
 // bindError keeps the 413 from the body limit instead of masking it as 400.
@@ -223,25 +225,25 @@ func (h *Handler) GetReview(c echo.Context) error {
 	if err != nil {
 		return mapReviewError(err)
 	}
-	resp := reviewResponse(item)
+	resp := reviewResponse(item, requestLocale(c))
 	resp.Status = ""
 	return c.JSON(http.StatusOK, resp)
 }
 
 func (h *Handler) ListReviews(c echo.Context) error {
-	mediaID, err := uuid.Parse(c.QueryParam("mediaObjectId"))
+	media, err := queryMediaKey(c)
 	if err != nil {
-		return mapReviewError(contract.FieldError{Field: "mediaObjectId"})
+		return mapReviewError(err)
 	}
 	viewerID, err := h.optionalUser(c)
 	if err != nil {
 		return err
 	}
-	items, err := h.listReviews.Handle(c.Request().Context(), mediaID, viewerID, parseLimit(c))
+	items, err := h.listReviews.Handle(c.Request().Context(), media, viewerID, parseLimit(c))
 	if err != nil {
 		return mapReviewError(err)
 	}
-	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items)})
+	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items, requestLocale(c))})
 }
 
 func (h *Handler) ListMyReviews(c echo.Context) error {
@@ -254,7 +256,7 @@ func (h *Handler) ListMyReviews(c echo.Context) error {
 		return mapReviewError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items)})
+	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items, requestLocale(c))})
 }
 
 func (h *Handler) ListUserReviews(c echo.Context) error {
@@ -270,7 +272,7 @@ func (h *Handler) ListUserReviews(c echo.Context) error {
 	if err != nil {
 		return mapReviewError(err)
 	}
-	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items)})
+	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items, requestLocale(c))})
 }
 
 func (h *Handler) DeleteReview(c echo.Context) error {
@@ -389,6 +391,27 @@ func (h *Handler) optionalUser(c echo.Context) (uuid.UUID, error) {
 	return userID, nil
 }
 
+// parseMediaKey turns client input into a catalog key; the catalog error keeps its fixed field token.
+func parseMediaKey(typeCode, id string) (catalogcontract.Key, error) {
+	key, err := catalogcontract.ParseKey(typeCode, id)
+	var field catalogcontract.FieldError
+	if errors.As(err, &field) {
+		return catalogcontract.Key{}, contract.FieldError{Field: field.Field}
+	}
+	if err != nil {
+		return catalogcontract.Key{}, contract.ErrInvalid
+	}
+	return key, nil
+}
+
+func queryMediaKey(c echo.Context) (catalogcontract.Key, error) {
+	return parseMediaKey(c.QueryParam("mediaObjectType"), c.QueryParam("mediaObjectId"))
+}
+
+func requestLocale(c echo.Context) i18n.Locale {
+	return i18n.FromContext(c.Request().Context())
+}
+
 func parseLimit(c echo.Context) int {
 	raw := c.QueryParam("limit")
 	if raw == "" {
@@ -401,20 +424,20 @@ func parseLimit(c echo.Context) int {
 	return n
 }
 
-func reviewsResponse(items []ports.Review) []reviewJSON {
+func reviewsResponse(items []ports.Review, locale i18n.Locale) []reviewJSON {
 	out := make([]reviewJSON, 0, len(items))
 	for _, item := range items {
-		out = append(out, reviewListItem(item))
+		out = append(out, reviewListItem(item, locale))
 	}
 	return out
 }
 
-func reviewListItem(item ports.Review) reviewJSON {
+func reviewListItem(item ports.Review, locale i18n.Locale) reviewJSON {
 	return reviewJSON{
 		ID:            item.ID.String(),
 		AuthorID:      item.AuthorID.String(),
 		Author:        authorResponse(item.Author),
-		MediaObject:   mediaObjectResponse(item.MediaObject),
+		MediaObject:   mediaObjectResponse(item.MediaObject, locale),
 		Title:         item.Title,
 		Rating:        item.Rating,
 		Status:        item.Status,
@@ -428,12 +451,12 @@ func reviewListItem(item ports.Review) reviewJSON {
 	}
 }
 
-func reviewResponse(item ports.Review) reviewJSON {
+func reviewResponse(item ports.Review, locale i18n.Locale) reviewJSON {
 	return reviewJSON{
 		ID:            item.ID.String(),
 		AuthorID:      item.AuthorID.String(),
 		Author:        authorResponse(item.Author),
-		MediaObject:   mediaObjectResponse(item.MediaObject),
+		MediaObject:   mediaObjectResponse(item.MediaObject, locale),
 		Title:         item.Title,
 		Rating:        item.Rating,
 		Status:        item.Status,
@@ -446,10 +469,10 @@ func reviewResponse(item ports.Review) reviewJSON {
 	}
 }
 
-func editorResponse(item ports.EditorReview) editorJSON {
+func editorResponse(item ports.EditorReview, locale i18n.Locale) editorJSON {
 	out := editorJSON{
 		ID:                    item.ID.String(),
-		MediaObject:           mediaObjectResponse(item.MediaObject),
+		MediaObject:           mediaObjectResponse(item.MediaObject, locale),
 		Status:                item.Status,
 		Title:                 item.Title,
 		Rating:                item.Rating,
@@ -478,13 +501,13 @@ func authorResponse(a ports.AuthorRef) *authorJSON {
 	}
 }
 
-func mediaObjectResponse(mo ports.MediaObjectRef) *mediaObjectJSON {
+func mediaObjectResponse(mo ports.MediaObjectRef, locale i18n.Locale) *mediaObjectJSON {
 	if mo.ID == uuid.Nil {
 		return nil
 	}
 	return &mediaObjectJSON{
 		ID:        mo.ID.String(),
-		Title:     mo.Title,
+		Title:     i18n.Pick(locale, mo.Title, mo.OriginalTitle),
 		Type:      mo.Type,
 		PosterURL: mo.PosterURL,
 	}
@@ -522,15 +545,16 @@ func mapReviewError(err error) error {
 }
 
 func (h *Handler) TopReviews(c echo.Context) error {
-	mediaID, err := uuid.Parse(c.Param("id"))
-	if err != nil || mediaID == uuid.Nil {
+	// A path that cannot address a work is a missing resource, not a validation error.
+	media, err := catalogcontract.ParseKey(c.Param("type"), c.Param("id"))
+	if err != nil {
 		return httperr.New(http.StatusNotFound, "NOT_FOUND", "media object not found")
 	}
 	viewerID, err := h.optionalUser(c)
 	if err != nil {
 		return err
 	}
-	items, err := h.listReviews.TopByMedia(c.Request().Context(), mediaID, viewerID)
+	items, err := h.listReviews.TopByMedia(c.Request().Context(), media, viewerID)
 	if errors.Is(err, contract.ErrNotFound) {
 		return httperr.New(http.StatusNotFound, "NOT_FOUND", "media object not found")
 	}
@@ -538,5 +562,5 @@ func (h *Handler) TopReviews(c echo.Context) error {
 		return mapReviewError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items)})
+	return c.JSON(http.StatusOK, reviewsListResponse{Items: reviewsResponse(items, requestLocale(c))})
 }

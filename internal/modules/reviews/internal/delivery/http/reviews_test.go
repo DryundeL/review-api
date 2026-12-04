@@ -1,17 +1,28 @@
 package reviewshttp
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
 	"review-api/internal/http/httperr"
+	authcontract "review-api/internal/modules/auth/contract"
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
+	"review-api/internal/modules/reviews/internal/application/command"
+	"review-api/internal/modules/reviews/internal/application/ports"
+	"review-api/internal/modules/reviews/internal/application/query"
+	"review-api/internal/modules/reviews/internal/domain"
+	"review-api/internal/platform/httpserver"
+	"review-api/internal/platform/i18n"
 )
 
 func TestMapReviewErrorReason(t *testing.T) {
@@ -45,5 +56,182 @@ func TestBodyLimitReturns413(t *testing.T) {
 	var he *echo.HTTPError
 	if !errors.As(err, &he) || he.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("want 413, got %v", err)
+	}
+}
+
+type fixedUsers struct{ id uuid.UUID }
+
+func (u fixedUsers) UserID(context.Context, int64) (uuid.UUID, error) { return u.id, nil }
+
+func withIdentity(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		ctx := authcontract.WithIdentity(c.Request().Context(), authcontract.TelegramIdentity{TelegramID: 1})
+		c.SetRequest(c.Request().WithContext(ctx))
+		return next(c)
+	}
+}
+
+func allowAll(next echo.HandlerFunc) echo.HandlerFunc { return next }
+
+func newTestServer(h *Handler) *echo.Echo {
+	e := echo.New()
+	e.HTTPErrorHandler = httpserver.ErrorHandler
+	e.Use(i18n.Middleware())
+	Register(e.Group("/v1"), h, allowAll, withIdentity)
+	return e
+}
+
+func validationField(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Error struct {
+			Code    string            `json:"code"`
+			Details map[string]string `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != "VALIDATION_ERROR" {
+		t.Fatalf("body=%s", rec.Body.String())
+	}
+	return body.Error.Details["field"]
+}
+
+func TestCreateReviewValidatesMediaKey(t *testing.T) {
+	id := uuid.New().String()
+	reader := &topReader{}
+	h := &Handler{
+		createReview: command.NewCreateReviewHandler(nil, reader),
+		users:        fixedUsers{id: uuid.New()},
+	}
+	e := newTestServer(h)
+	for _, tc := range []struct{ name, body, field string }{
+		{"unknown type", `{"mediaObjectType":"Foo","mediaObjectId":"` + id + `"}`, "mediaObjectType"},
+		{"missing type", `{"mediaObjectId":"` + id + `"}`, "mediaObjectType"},
+		{"bad id", `{"mediaObjectType":"movie","mediaObjectId":"bad"}`, "mediaObjectId"},
+		{"missing id", `{"mediaObjectType":"movie"}`, "mediaObjectId"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(tc.body))
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			req.Header.Set(echo.HeaderAuthorization, "Bearer x")
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			if got := validationField(t, rec); got != tc.field {
+				t.Fatalf("field=%q want %q", got, tc.field)
+			}
+			if reader.called {
+				t.Fatal("reader called for invalid key")
+			}
+		})
+	}
+}
+
+func TestMediaKeyQueryParams(t *testing.T) {
+	id := uuid.New()
+	for _, path := range []string{"/v1/reviews", "/v1/reviews/draft"} {
+		t.Run(path, func(t *testing.T) {
+			reader := &topReader{}
+			h := &Handler{
+				listReviews:  query.NewListReviewsHandler(reader),
+				editorReview: query.NewEditorReviewHandler(reader),
+				users:        fixedUsers{id: uuid.New()},
+			}
+			e := newTestServer(h)
+			serve := func(q string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodGet, path+q, nil)
+				req.Header.Set(echo.HeaderAuthorization, "Bearer x")
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+				return rec
+			}
+			if got := validationField(t, serve("?mediaObjectType=Foo&mediaObjectId="+id.String())); got != "mediaObjectType" {
+				t.Fatalf("field=%q", got)
+			}
+			if got := validationField(t, serve("?mediaObjectId="+id.String())); got != "mediaObjectType" {
+				t.Fatalf("field=%q", got)
+			}
+			if reader.called {
+				t.Fatal("reader called for invalid key")
+			}
+			if rec := serve("?mediaObjectType=manga&mediaObjectId=" + id.String()); rec.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if reader.media != (catalogcontract.Key{Type: "manga", ID: id}) {
+				t.Fatalf("media=%+v", reader.media)
+			}
+		})
+	}
+}
+
+func TestMediaObjectTitleLocalized(t *testing.T) {
+	id := uuid.New()
+	reader := &topReader{items: []ports.Review{
+		{ID: uuid.New(), AuthorID: uuid.New(), MediaObject: ports.MediaObjectRef{ID: id, Type: "movie", Title: "Матрица", OriginalTitle: "The Matrix"}},
+		{ID: uuid.New(), AuthorID: uuid.New(), MediaObject: ports.MediaObjectRef{ID: id, Type: "movie", Title: "Сталкер"}},
+	}}
+	e := newTestServer(&Handler{listReviews: query.NewListReviewsHandler(reader)})
+	for _, tc := range []struct {
+		lang  string
+		title []string
+	}{
+		{"en", []string{"The Matrix", "Сталкер"}},
+		{"ru", []string{"Матрица", "Сталкер"}},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/v1/media-objects/movie/"+id.String()+"/top-reviews", nil)
+			req.Header.Set("Accept-Language", tc.lang)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			var body struct {
+				Items []struct {
+					MediaObject struct {
+						Title string `json:"title"`
+					} `json:"mediaObject"`
+				} `json:"items"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Items) != 2 {
+				t.Fatalf("status=%d body=%s err=%v", rec.Code, rec.Body.String(), err)
+			}
+			for i, want := range tc.title {
+				if body.Items[i].MediaObject.Title != want {
+					t.Fatalf("item %d title=%q want %q", i, body.Items[i].MediaObject.Title, want)
+				}
+			}
+		})
+	}
+}
+
+type typeWriterStub struct{ code string }
+
+func (w *typeWriterStub) Update(_ context.Context, code string, label, labelEn *string, _ *int, _ *bool) (domain.ReviewType, error) {
+	w.code = code
+	item := domain.ReviewType{Code: code, Label: "Манга"}
+	if labelEn != nil {
+		item.LabelEn = *labelEn
+	}
+	return item, nil
+}
+
+func TestAdminReviewTypeCreateRemoved(t *testing.T) {
+	writer := &typeWriterStub{}
+	e := newTestServer(&Handler{update: command.NewUpdateTypeHandler(writer)})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/admin/review-types", strings.NewReader(`{"code":"x","label":"X"}`))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
+		t.Fatalf("POST create: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPatch, "/v1/admin/review-types/manga", strings.NewReader(`{"labelEn":"Manga"}`))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || writer.code != "manga" || !strings.Contains(rec.Body.String(), `"labelEn":"Manga"`) {
+		t.Fatalf("PATCH: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

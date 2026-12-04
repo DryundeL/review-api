@@ -43,7 +43,7 @@ func TestListsSchemaIntegration(t *testing.T) {
 	user, other := uuid.New(), uuid.New()
 	exec(`INSERT INTO users (id, telegram_id, first_name) VALUES ($1, 1, 'Ann'), ($2, 2, 'Bob')`, user, other)
 	work := uuid.New()
-	exec(`INSERT INTO media_objects (id, title, type, info, poster_url) VALUES ($1, 'Halo', 'game', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, work)
+	exec(`INSERT INTO games (id, title, info, poster_url) VALUES ($1, 'Halo', '{"releaseStatus":"completed"}', 'https://cdn.example/halo.jpg')`, work)
 
 	tplA, tplB := uuid.New(), uuid.New()
 	exec(`INSERT INTO list_templates (id, author_id, type_code, title) VALUES ($1, $3, 'game', 'A'), ($2, $3, 'game', 'B')`, tplA, tplB, user)
@@ -55,8 +55,8 @@ func TestListsSchemaIntegration(t *testing.T) {
 
 	// Template items: a catalog work at most once; the catalog row may disappear later.
 	itemWork := uuid.New()
-	exec(`INSERT INTO list_template_items (template_id, id, position, title, media_object_id, image_url) VALUES ($1, $2, 0, 'Halo', $3, 'https://cdn.example/halo.jpg')`, tplA, itemWork, work)
-	wantCode(uniqueViolation, `INSERT INTO list_template_items (template_id, id, position, title, media_object_id) VALUES ($1, $2, 1, 'Halo again', $3)`, tplA, uuid.New(), work)
+	exec(`INSERT INTO list_template_items (template_id, id, position, title, reviewable_type, reviewable_id, image_url) VALUES ($1, $2, 0, 'Halo', 'game', $3, 'https://cdn.example/halo.jpg')`, tplA, itemWork, work)
+	wantCode(uniqueViolation, `INSERT INTO list_template_items (template_id, id, position, title, reviewable_type, reviewable_id) VALUES ($1, $2, 1, 'Halo again', 'game', $3)`, tplA, uuid.New(), work)
 	exec(`INSERT INTO list_template_items (template_id, id, position, title) VALUES ($1, $2, 1, 'Same'), ($1, $3, 2, 'Same')`, tplA, uuid.New(), uuid.New())
 	wantCode(checkViolation, `INSERT INTO list_template_items (template_id, id, position, image_id) VALUES ($1, $2, 3, $2)`, tplA, uuid.New())
 	wantCode(checkViolation, `INSERT INTO list_template_tiers (template_id, id, position, name, color) VALUES ($1, $2, 0, 'S', 'red')`, tplA, uuid.New())
@@ -71,8 +71,8 @@ func TestListsSchemaIntegration(t *testing.T) {
 	verA, verB := uuid.New(), uuid.New()
 	exec(`INSERT INTO list_template_versions (id, template_id, revision, author_id, type_code, format, title) VALUES ($1, $2, 1, $5, 'game', 'tiers', 'A'), ($3, $4, 1, $5, 'game', 'tiers', 'B')`, verA, tplA, verB, tplB, user)
 	itemA1, itemA2, itemB := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO list_template_version_items (version_id, item_id, position, title, media_object_id, image_url) VALUES
-		($1, $2, 0, 'Halo', $6, 'https://cdn.example/halo.jpg'), ($1, $3, 1, 'Two', NULL, '/storage/images/x.png'), ($4, $5, 0, 'B', NULL, '/storage/images/y.png')`,
+	exec(`INSERT INTO list_template_version_items (version_id, item_id, position, title, reviewable_type, reviewable_id, image_url) VALUES
+		($1, $2, 0, 'Halo', 'game', $6, 'https://cdn.example/halo.jpg'), ($1, $3, 1, 'Two', NULL, NULL, '/storage/images/x.png'), ($4, $5, 0, 'B', NULL, NULL, '/storage/images/y.png')`,
 		verA, itemA1, itemA2, verB, itemB, work)
 	tierS, tierA, tierB := uuid.New(), uuid.New(), uuid.New()
 	exec(`INSERT INTO list_template_version_tiers (version_id, tier_id, position, name, color) VALUES ($1, $2, 0, 'S', '#ff7f7f'), ($1, $3, 1, 'A', '#ffbf7f'), ($4, $5, 0, 'S', '#ff7f7f')`, verA, tierS, tierA, verB, tierB)
@@ -98,19 +98,19 @@ func TestListsSchemaIntegration(t *testing.T) {
 	wantCode(uniqueViolation, `INSERT INTO list_result_entries (result_id, version_id, item_id, position) VALUES ($1, $2, $3, 1)`, ranked, verA, itemA2)
 
 	// Removing a work from the catalog keeps title and image, only the link disappears.
-	exec(`DELETE FROM media_objects WHERE id = $1`, work)
+	exec(`DELETE FROM games WHERE id = $1`, work)
 	var (
 		link  *uuid.UUID
 		title string
 		image string
 	)
-	if err := pool.QueryRow(ctx, `SELECT media_object_id, title, image_url FROM list_template_version_items WHERE version_id = $1 AND item_id = $2`, verA, itemA1).Scan(&link, &title, &image); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT reviewable_id, title, image_url FROM list_template_version_items WHERE version_id = $1 AND item_id = $2`, verA, itemA1).Scan(&link, &title, &image); err != nil {
 		t.Fatal(err)
 	}
 	if link != nil || title != "Halo" || image != "https://cdn.example/halo.jpg" {
 		t.Fatalf("snapshot after catalog delete: %v %q %q", link, title, image)
 	}
-	if err := pool.QueryRow(ctx, `SELECT media_object_id, title FROM list_template_items WHERE template_id = $1 AND id = $2`, tplA, itemWork).Scan(&link, &title); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT reviewable_id, title FROM list_template_items WHERE template_id = $1 AND id = $2`, tplA, itemWork).Scan(&link, &title); err != nil {
 		t.Fatal(err)
 	}
 	if link != nil || title != "Halo" {

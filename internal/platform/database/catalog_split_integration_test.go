@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/platform/database"
 )
 
@@ -432,5 +433,49 @@ func TestCatalogSplitDownUp(t *testing.T) {
 	h.exec(`DELETE FROM comics`)
 	if err := database.MigrateDownTo(ctx, h.pool, versionBeforeSplit); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// catalogTables mirrors the catalog repository table map, which lives in an internal package.
+var catalogTables = map[string]string{
+	"manga": "manga", "manhwa": "manhwa", "manhua": "manhua", "light_novel": "light_novels",
+	"comic": "comics", "book": "books", "series": "series", "movie": "movies",
+	"dorama": "doramas", "anime_series": "anime_series", "anime_movie": "anime_movies",
+	"cartoon_series": "cartoon_series", "cartoon_movie": "cartoon_movies", "game": "games",
+}
+
+// TestCatalogTypesCoveredBySQL checks that every contract type has a table, is known to
+// catalog_item_lock and is visible in the catalog_items view.
+func TestCatalogTypesCoveredBySQL(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	h := sqlHelper{t, ctx, catalogPool(t, ctx)}
+	if err := database.MigrateUp(ctx, h.pool); err != nil {
+		t.Fatal(err)
+	}
+
+	types := catalogcontract.Types()
+	if len(types) != len(catalogTables) {
+		t.Fatalf("contract has %d types, test map has %d", len(types), len(catalogTables))
+	}
+	for _, code := range types {
+		table, ok := catalogTables[code]
+		if !ok {
+			t.Fatalf("type %q has no table in the test map", code)
+		}
+		id := uuid.New()
+		// table comes from the constant map above, never from input.
+		h.exec(`INSERT INTO `+table+` (id, title, info) VALUES ($1, 'T', $2)`, id, infoCompleted)
+
+		var locked bool
+		if err := h.pool.QueryRow(ctx, `SELECT catalog_item_lock($1, $2)`, code, id).Scan(&locked); err != nil {
+			t.Fatalf("%s: catalog_item_lock: %v", code, err)
+		}
+		if !locked {
+			t.Errorf("%s: catalog_item_lock = false for an existing row", code)
+		}
+		if n := h.count(`SELECT count(*) FROM catalog_items WHERE type = $1 AND id = $2`, code, id); n != 1 {
+			t.Errorf("%s: catalog_items rows = %d, want 1", code, n)
+		}
 	}
 }

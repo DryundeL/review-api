@@ -61,7 +61,7 @@ var (
 		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id`,
 		where:   `r.status = 'published'`,
 		author:  "r.author_id",
-		typeCol: "mo.type",
+		typeCol: "r.reviewable_type",
 		mixed:   "FALSE",
 		sortT:   "r.created_at",
 		views:   "r.views_count",

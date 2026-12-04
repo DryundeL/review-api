@@ -103,12 +103,12 @@ func (r *Repository) TopTypes(ctx context.Context) ([]ports.TypeTrend, error) {
 		return nil, contract.ErrInvalid
 	}
 	const q = `
-		SELECT rt.code, rt.label, COUNT(r.id)::bigint AS reviews_count
+		SELECT rt.code, rt.label, COALESCE(rt.label_en, ''), COUNT(r.id)::bigint AS reviews_count
 		FROM review_types rt
 		LEFT JOIN media_objects mo ON mo.type = rt.code
 		LEFT JOIN reviews r ON r.media_object_id = mo.id AND r.status = 'published'
 		WHERE rt.is_active
-		GROUP BY rt.code, rt.label, rt.sort_order
+		GROUP BY rt.code, rt.label, rt.label_en, rt.sort_order
 		ORDER BY reviews_count DESC, rt.sort_order ASC
 	`
 	rows, err := r.pool.Query(ctx, q)
@@ -120,7 +120,7 @@ func (r *Repository) TopTypes(ctx context.Context) ([]ports.TypeTrend, error) {
 	out := make([]ports.TypeTrend, 0)
 	for rows.Next() {
 		var item ports.TypeTrend
-		if err := rows.Scan(&item.Code, &item.Label, &item.ReviewsCount); err != nil {
+		if err := rows.Scan(&item.Code, &item.Label, &item.LabelEn, &item.ReviewsCount); err != nil {
 			return nil, fmt.Errorf("scan top type: %w", err)
 		}
 		out = append(out, item)

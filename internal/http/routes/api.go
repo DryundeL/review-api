@@ -19,6 +19,7 @@ import (
 	sitemapmodule "review-api/internal/modules/sitemap"
 	socialmodule "review-api/internal/modules/social"
 	usersmodule "review-api/internal/modules/users"
+	"review-api/internal/platform/i18n"
 	"review-api/internal/platform/ratelimit"
 )
 
@@ -45,6 +46,10 @@ type APIOptions struct {
 func SetupAPIRoutes(e *echo.Echo, modules APIModules, opts APIOptions) {
 	v1 := e.Group("/v1")
 	v1.Use(ratelimit.Middleware(opts.Redis, opts.RateLimitPerMin, time.Minute))
+	v1.Use(i18n.Middleware())
+	if modules.Users != nil && modules.Auth != nil {
+		v1.Use(modules.Users.LocaleMiddleware(modules.Auth.Middlewares.BearerTelegramID))
+	}
 	profileAccess := echo.MiddlewareFunc(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(echo.Context) error { return httperr.New(404, "NOT_FOUND", "user not found") }
 	})

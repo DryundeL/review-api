@@ -246,3 +246,35 @@ func (r *Repository) queryRow(ctx context.Context, sql string, args ...any) pgx.
 	}
 	return r.pool.QueryRow(ctx, sql, args...)
 }
+
+func (r *Repository) LanguageByTelegramID(ctx context.Context, telegramID int64) (string, error) {
+	if r == nil || r.pool == nil || telegramID <= 0 {
+		return "", contract.ErrNotFound
+	}
+	const query = `
+		SELECT s.language
+		FROM user_settings s
+		JOIN users u ON u.id = s.user_id
+		WHERE u.telegram_id = $1
+	`
+	return r.scanLanguage(ctx, query, telegramID)
+}
+
+func (r *Repository) LanguageByUserID(ctx context.Context, userID uuid.UUID) (string, error) {
+	if r == nil || r.pool == nil || userID == uuid.Nil {
+		return "", contract.ErrNotFound
+	}
+	return r.scanLanguage(ctx, `SELECT language FROM user_settings WHERE user_id = $1`, userID)
+}
+
+func (r *Repository) scanLanguage(ctx context.Context, query string, arg any) (string, error) {
+	var language string
+	err := r.queryRow(ctx, query, arg).Scan(&language)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", contract.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("user language: %w", err)
+	}
+	return language, nil
+}

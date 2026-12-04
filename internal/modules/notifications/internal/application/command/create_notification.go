@@ -11,6 +11,7 @@ import (
 	"review-api/internal/modules/notifications/internal/application/ports"
 	"review-api/internal/modules/notifications/internal/domain"
 	userscontract "review-api/internal/modules/users/contract"
+	"review-api/internal/platform/i18n"
 )
 
 type AllowChecker interface {
@@ -19,6 +20,7 @@ type AllowChecker interface {
 
 type UserLookup interface {
 	UserRef(ctx context.Context, userID uuid.UUID) (userscontract.UserRef, error)
+	LocaleByUserID(ctx context.Context, userID uuid.UUID) (i18n.Locale, error)
 }
 
 type BotSender interface {
@@ -125,10 +127,27 @@ func (h *CreateNotificationHandler) Handle(ctx context.Context, in CreateInput) 
 		h.log.WarnContext(ctx, "notification recipient lookup failed", "error", err)
 		return nil
 	}
-	text := item.Title + "\n" + item.Body
+	text := pushText(item, meta, h.recipientLocale(ctx, in.RecipientID))
 	if err := h.bot.SendMessage(ctx, recipient.TelegramID, text, nil); err != nil {
 		// Bot failure must not retry outbox / duplicate inbox rows.
 		h.log.WarnContext(ctx, "notification bot send failed", "error", err, "telegram_id", recipient.TelegramID)
 	}
 	return nil
+}
+
+// recipientLocale is the language from the recipient's app settings; lookup errors fall back to the default.
+func (h *CreateNotificationHandler) recipientLocale(ctx context.Context, userID uuid.UUID) i18n.Locale {
+	locale, err := h.users.LocaleByUserID(ctx, userID)
+	if err != nil {
+		return i18n.Default
+	}
+	return locale
+}
+
+func pushText(item ports.Notification, meta ports.TypeMeta, locale i18n.Locale) string {
+	if locale != i18n.EN {
+		return item.Title + "\n" + item.Body
+	}
+	title := i18n.Pick(locale, item.Title, meta.TitleEn)
+	return title + "\n" + domain.LocalizeBody(item.Body, meta.Text, meta.TextEn)
 }

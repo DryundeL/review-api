@@ -14,6 +14,7 @@ import (
 	"review-api/internal/modules/search/contract"
 	"review-api/internal/modules/search/internal/application/ports"
 	"review-api/internal/modules/search/internal/application/query"
+	"review-api/internal/platform/i18n"
 )
 
 type UserResolver interface {
@@ -115,9 +116,11 @@ func (h *Handler) Trends(c echo.Context) error {
 		}
 		return c.JSON(http.StatusOK, map[string]any{"tab": result.Tab, "items": items})
 	case ports.TabTypes:
+		locale := i18n.FromContext(c.Request().Context())
 		items := make([]typeTrendJSON, 0, len(result.Types))
 		for _, t := range result.Types {
-			items = append(items, typeTrendJSON{Code: t.Code, Label: t.Label, ReviewsCount: t.ReviewsCount})
+			label := i18n.Pick(locale, t.Label, t.LabelEn)
+			items = append(items, typeTrendJSON{Code: t.Code, Label: label, ReviewsCount: t.ReviewsCount})
 		}
 		return c.JSON(http.StatusOK, map[string]any{"tab": result.Tab, "items": items})
 	default:

@@ -145,7 +145,7 @@ func (m *Module) statusCatalog() reviewshttp.StatusCatalog {
 func statusItems(items []Status) []reviewshttp.StatusItem {
 	out := make([]reviewshttp.StatusItem, 0, len(items))
 	for _, item := range items {
-		out = append(out, reviewshttp.StatusItem{Code: item.Code, Label: item.Label})
+		out = append(out, reviewshttp.StatusItem{Code: item.Code, Label: item.Label, LabelEn: item.LabelEn})
 	}
 	return out
 }

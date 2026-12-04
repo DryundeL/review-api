@@ -9,9 +9,12 @@ import (
 
 	"review-api/internal/modules/notifications/internal/application/ports"
 	userscontract "review-api/internal/modules/users/contract"
+	"review-api/internal/platform/i18n"
 )
 
 type createFake struct {
+	locale      i18n.Locale
+	botText     string
 	likeEnabled bool
 	inserted    bool
 	botCalls    int
@@ -32,7 +35,7 @@ func (f *createFake) TypeEnabled(_ context.Context, _ uuid.UUID, name string) (b
 	return true, nil
 }
 func (f *createFake) TypeMeta(_ context.Context, name string) (ports.TypeMeta, error) {
-	return ports.TypeMeta{Name: name, Title: "T", Text: "base"}, nil
+	return ports.TypeMeta{Name: name, Title: "Лайк", Text: "Новый лайк", TitleEn: "Like", TextEn: "New like"}, nil
 }
 func (f *createFake) Insert(context.Context, ports.Notification) (bool, error) {
 	f.inserted = true
@@ -51,7 +54,14 @@ func (f *createFake) UserRef(_ context.Context, id uuid.UUID) (userscontract.Use
 func (f *createFake) AllowNotificationsByUserID(context.Context, uuid.UUID) (bool, error) {
 	return f.allow, nil
 }
-func (f *createFake) SendMessage(context.Context, int64, string, any) error {
+func (f *createFake) LocaleByUserID(context.Context, uuid.UUID) (i18n.Locale, error) {
+	if f.locale == "" {
+		return i18n.Default, nil
+	}
+	return f.locale, nil
+}
+func (f *createFake) SendMessage(_ context.Context, _ int64, text string, _ any) error {
+	f.botText = text
 	f.botCalls++
 	return nil
 }
@@ -89,5 +99,22 @@ func TestCreateDisallowSkipsBot(t *testing.T) {
 	})
 	if !f.inserted || f.botCalls != 0 {
 		t.Fatalf("inserted=%v bot=%d", f.inserted, f.botCalls)
+	}
+}
+
+func TestCreatePushUsesRecipientLocale(t *testing.T) {
+	t.Parallel()
+	for locale, want := range map[i18n.Locale]string{
+		i18n.EN: "Like\nNew like: @ann · “X”",
+		i18n.RU: "Лайк\nНовый лайк: @ann · «X»",
+	} {
+		f := &createFake{likeEnabled: true, allow: true, locale: locale}
+		h := NewCreateNotificationHandler(f, f, f, f, f, slog.Default())
+		err := h.Handle(context.Background(), CreateInput{
+			RecipientID: uuid.New(), ActorID: uuid.New(), TypeName: "like", ReviewTitle: "X",
+		})
+		if err != nil || f.botText != want {
+			t.Fatalf("%s: text=%q err=%v", locale, f.botText, err)
+		}
 	}
 }

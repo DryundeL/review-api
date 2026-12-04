@@ -40,3 +40,9 @@ type ProfileReader interface {
 	FindCardByID(ctx context.Context, userID, viewerID uuid.UUID) (ProfileCard, error)
 	FindCardByTelegramID(ctx context.Context, telegramID int64, viewerID uuid.UUID) (ProfileCard, error)
 }
+
+// LanguageReader returns user_settings.language; ErrNotFound when the user has no settings row.
+type LanguageReader interface {
+	LanguageByTelegramID(ctx context.Context, telegramID int64) (string, error)
+	LanguageByUserID(ctx context.Context, userID uuid.UUID) (string, error)
+}

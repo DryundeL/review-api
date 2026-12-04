@@ -178,3 +178,20 @@ type pollLoginResponse struct {
 	Status string `json:"status"`
 	Token  string `json:"token,omitempty"`
 }
+
+// BearerTelegramID verifies the request's bearer JWT without rejecting the request.
+// Used where identity is a hint only (response locale), never for authorization.
+func (h *Handler) BearerTelegramID(r *http.Request) (int64, bool) {
+	if h == nil || len(h.secret) == 0 || r == nil {
+		return 0, false
+	}
+	token, ok := bearerToken(r.Header.Get(echo.HeaderAuthorization))
+	if !ok {
+		return 0, false
+	}
+	telegramID, err := domain.ParseJWT(h.secret, token, time.Now())
+	if err != nil {
+		return 0, false
+	}
+	return telegramID, true
+}

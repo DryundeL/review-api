@@ -13,7 +13,7 @@ func (r *Repository) ListActive(ctx context.Context) ([]ports.Reason, error) {
 		return nil, contract.ErrInvalid
 	}
 	const query = `
-		SELECT code, label, sort_order
+		SELECT code, label, COALESCE(label_en, ''), sort_order
 		FROM report_reasons
 		WHERE is_active
 		ORDER BY sort_order, code
@@ -27,7 +27,7 @@ func (r *Repository) ListActive(ctx context.Context) ([]ports.Reason, error) {
 	out := make([]ports.Reason, 0)
 	for rows.Next() {
 		var item ports.Reason
-		if err := rows.Scan(&item.Code, &item.Label, &item.SortOrder); err != nil {
+		if err := rows.Scan(&item.Code, &item.Label, &item.LabelEn, &item.SortOrder); err != nil {
 			return nil, fmt.Errorf("scan report reason: %w", err)
 		}
 		out = append(out, item)

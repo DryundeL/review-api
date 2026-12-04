@@ -17,7 +17,7 @@ func NewCreateTypeHandler(repo ports.Writer) *CreateTypeHandler {
 	return &CreateTypeHandler{repo: repo}
 }
 
-func (h *CreateTypeHandler) Handle(ctx context.Context, code, label string, sortOrder *int, active *bool) (ports.Type, error) {
+func (h *CreateTypeHandler) Handle(ctx context.Context, code, label, labelEn string, sortOrder *int, active *bool) (ports.Type, error) {
 	if h == nil || h.repo == nil {
 		return ports.Type{}, contract.ErrInvalid
 	}
@@ -39,6 +39,9 @@ func (h *CreateTypeHandler) Handle(ctx context.Context, code, label string, sort
 	if err != nil {
 		return ports.Type{}, err
 	}
+	if item.LabelEn, err = domain.ParseLabelEn(labelEn); err != nil {
+		return ports.Type{}, err
+	}
 	if err := h.repo.Create(ctx, item); err != nil {
 		return ports.Type{}, fmt.Errorf("create review type: %w", err)
 	}
@@ -46,5 +49,5 @@ func (h *CreateTypeHandler) Handle(ctx context.Context, code, label string, sort
 }
 
 func toType(item domain.ReviewType) ports.Type {
-	return ports.Type{ImageURL: item.ImageURL, Code: item.Code, Label: item.Label, SortOrder: item.SortOrder, IsActive: item.IsActive}
+	return ports.Type{ImageURL: item.ImageURL, Code: item.Code, Label: item.Label, LabelEn: item.LabelEn, SortOrder: item.SortOrder, IsActive: item.IsActive}
 }

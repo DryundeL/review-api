@@ -17,12 +17,14 @@ import (
 	socialcontract "review-api/internal/modules/social/contract"
 	userscontract "review-api/internal/modules/users/contract"
 	"review-api/internal/platform/eventbus"
+	"review-api/internal/platform/i18n"
 )
 
 type UserResolver interface {
 	UserID(ctx context.Context, telegramID int64) (uuid.UUID, error)
 	UserRef(ctx context.Context, userID uuid.UUID) (userscontract.UserRef, error)
 	AllowNotificationsByUserID(ctx context.Context, userID uuid.UUID) (bool, error)
+	LocaleByUserID(ctx context.Context, userID uuid.UUID) (i18n.Locale, error)
 }
 
 type ReviewLookup interface {

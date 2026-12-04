@@ -35,6 +35,7 @@ type AuthorTrend struct {
 type TypeTrend struct {
 	Code         string
 	Label        string
+	LabelEn      string
 	ReviewsCount int64
 }
 

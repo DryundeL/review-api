@@ -15,6 +15,7 @@ import (
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/ports"
 	"review-api/internal/modules/reviews/internal/domain"
+	"review-api/internal/platform/i18n"
 )
 
 // maxWriteBodyBytes caps editor requests: 20 000 text characters say nothing about markup size.
@@ -329,9 +330,10 @@ func (h *Handler) ListReportReasons(c echo.Context) error {
 	if err != nil {
 		return mapReviewError(err)
 	}
+	locale := i18n.FromContext(c.Request().Context())
 	out := make([]reasonJSON, 0, len(items))
 	for _, item := range items {
-		out = append(out, reasonJSON{Code: item.Code, Label: item.Label})
+		out = append(out, reasonJSON{Code: item.Code, Label: i18n.Pick(locale, item.Label, item.LabelEn)})
 	}
 	return c.JSON(http.StatusOK, reasonsListResponse{Items: out})
 }

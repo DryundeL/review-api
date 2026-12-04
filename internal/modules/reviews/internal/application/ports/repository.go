@@ -14,6 +14,7 @@ type Type struct {
 	ImageURL  string
 	Code      string
 	Label     string
+	LabelEn   string
 	SortOrder int
 	IsActive  bool
 }
@@ -24,7 +25,7 @@ type Reader interface {
 
 type Writer interface {
 	Create(ctx context.Context, item domain.ReviewType) error
-	Update(ctx context.Context, code string, label *string, sortOrder *int, active *bool) (domain.ReviewType, error)
+	Update(ctx context.Context, code string, label, labelEn *string, sortOrder *int, active *bool) (domain.ReviewType, error)
 	NextSort(ctx context.Context) (int, error)
 }
 
@@ -83,6 +84,7 @@ type EditorReview struct {
 type Reason struct {
 	Code      string
 	Label     string
+	LabelEn   string
 	SortOrder int
 }
 

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -34,6 +35,8 @@ type EmailResolver interface {
 type Middlewares struct {
 	Auth   echo.MiddlewareFunc
 	Bearer echo.MiddlewareFunc
+	// BearerTelegramID returns the Telegram ID of a valid bearer JWT; it never rejects.
+	BearerTelegramID func(*http.Request) (int64, bool)
 }
 
 type Module struct {
@@ -53,7 +56,7 @@ func NewModule(deps Dependencies) *Module {
 	emailCodes := &emailChallengeAdapter{store: authcode.New(deps.Redis, []byte(deps.JWTSecret), "auth:email")}
 	h.SetEmailLogin(application.NewEmailLoginService(deps.EmailResolver, emailCodes, deps.EmailSender, []byte(deps.JWTSecret), deps.MaxAge))
 	return &Module{
-		Middlewares: Middlewares{Auth: h.Middleware, Bearer: h.Bearer},
+		Middlewares: Middlewares{Auth: h.Middleware, Bearer: h.Bearer, BearerTelegramID: h.BearerTelegramID},
 		handler:     h,
 		login:       svc,
 	}

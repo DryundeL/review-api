@@ -3,6 +3,7 @@ package users
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +21,7 @@ import (
 	"review-api/internal/modules/users/internal/infrastructure/read"
 	"review-api/internal/modules/users/internal/infrastructure/write"
 	"review-api/internal/platform/authcode"
+	"review-api/internal/platform/i18n"
 )
 
 type CosmeticsLookup interface {
@@ -44,6 +46,7 @@ type Module struct {
 	email          *command.EmailHandler
 	emailRepo      ports.EmailRepository
 	prefs          ports.UserRepository
+	languages      ports.LanguageReader
 	cosmetics      CosmeticsLookup
 	auth           echo.MiddlewareFunc
 }
@@ -61,6 +64,7 @@ func New(deps Dependencies) *Module {
 		email:          command.NewEmailHandler(writeRepo, codes, deps.EmailSender),
 		emailRepo:      writeRepo,
 		prefs:          writeRepo,
+		languages:      writeRepo,
 		profiles:       readRepo,
 		auth:           deps.Auth,
 	}
@@ -191,4 +195,40 @@ func (a *challengeAdapter) Cancel(ctx context.Context, subject string) {
 // ProfileAccess protects profile subresources owned by other modules.
 func (m *Module) ProfileAccess() echo.MiddlewareFunc {
 	return usershttp.NewHandler(m.profile, nil, nil, m, nil).ProfileAccess
+}
+
+// LocaleMiddleware lets the language chosen in the app settings override Accept-Language when
+// the request carries a valid bearer token. It never rejects a request: without a token, with an
+// invalid one or on lookup errors the locale from i18n.Middleware stays.
+func (m *Module) LocaleMiddleware(telegramID func(*http.Request) (int64, bool)) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if m == nil || m.languages == nil || telegramID == nil {
+				return next(c)
+			}
+			id, ok := telegramID(c.Request())
+			if !ok {
+				return next(c)
+			}
+			ctx := c.Request().Context()
+			language, err := m.languages.LanguageByTelegramID(ctx, id)
+			if err != nil {
+				return next(c)
+			}
+			c.SetRequest(c.Request().WithContext(i18n.WithLocale(ctx, i18n.FromLanguage(language))))
+			return next(c)
+		}
+	}
+}
+
+// LocaleByUserID returns the user's app locale for out-of-request texts (Telegram pushes).
+func (m *Module) LocaleByUserID(ctx context.Context, userID uuid.UUID) (i18n.Locale, error) {
+	if m == nil || m.languages == nil {
+		return i18n.Default, contract.ErrNotFound
+	}
+	language, err := m.languages.LanguageByUserID(ctx, userID)
+	if err != nil {
+		return i18n.Default, err
+	}
+	return i18n.FromLanguage(language), nil
 }

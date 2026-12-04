@@ -26,28 +26,29 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 
 func (r *Repository) Create(ctx context.Context, item domain.ReviewType) error {
 	const query = `
-		INSERT INTO review_types (code, label, sort_order, is_active)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO review_types (code, label, label_en, sort_order, is_active)
+		VALUES ($1, $2, NULLIF($3, ''), $4, $5)
 	`
-	if err := r.exec(ctx, query, item.Code, item.Label, item.SortOrder, item.IsActive); err != nil {
+	if err := r.exec(ctx, query, item.Code, item.Label, item.LabelEn, item.SortOrder, item.IsActive); err != nil {
 		return mapWriteError(err)
 	}
 	return nil
 }
 
-func (r *Repository) Update(ctx context.Context, code string, label *string, sortOrder *int, active *bool) (domain.ReviewType, error) {
+func (r *Repository) Update(ctx context.Context, code string, label, labelEn *string, sortOrder *int, active *bool) (domain.ReviewType, error) {
 	const query = `
 		UPDATE review_types
 		SET label = COALESCE($2, label),
-			sort_order = COALESCE($3, sort_order),
-			is_active = COALESCE($4, is_active),
+			label_en = CASE WHEN $3::text IS NULL THEN label_en ELSE NULLIF($3::text, '') END,
+			sort_order = COALESCE($4, sort_order),
+			is_active = COALESCE($5, is_active),
 			updated_at = NOW()
 		WHERE code = $1
-		RETURNING code, label, sort_order, is_active, image_url
+		RETURNING code, label, COALESCE(label_en, ''), sort_order, is_active, image_url
 	`
 	var item domain.ReviewType
-	err := r.queryRow(ctx, query, code, label, sortOrder, active).Scan(
-		&item.Code, &item.Label, &item.SortOrder, &item.IsActive, &item.ImageURL,
+	err := r.queryRow(ctx, query, code, label, labelEn, sortOrder, active).Scan(
+		&item.Code, &item.Label, &item.LabelEn, &item.SortOrder, &item.IsActive, &item.ImageURL,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ReviewType{}, contract.ErrNotFound

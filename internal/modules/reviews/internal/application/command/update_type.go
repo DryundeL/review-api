@@ -17,11 +17,11 @@ func NewUpdateTypeHandler(repo ports.Writer) *UpdateTypeHandler {
 	return &UpdateTypeHandler{repo: repo}
 }
 
-func (h *UpdateTypeHandler) Handle(ctx context.Context, code string, label *string, sortOrder *int, active *bool) (ports.Type, error) {
+func (h *UpdateTypeHandler) Handle(ctx context.Context, code string, label, labelEn *string, sortOrder *int, active *bool) (ports.Type, error) {
 	if h == nil || h.repo == nil {
 		return ports.Type{}, contract.ErrInvalid
 	}
-	if label == nil && sortOrder == nil && active == nil {
+	if label == nil && labelEn == nil && sortOrder == nil && active == nil {
 		return ports.Type{}, contract.FieldError{Field: "body"}
 	}
 	code, err := domain.ParseCode(code)
@@ -36,12 +36,20 @@ func (h *UpdateTypeHandler) Handle(ctx context.Context, code string, label *stri
 		}
 		normalized = &value
 	}
+	var normalizedEn *string
+	if labelEn != nil {
+		value, err := domain.ParseLabelEn(*labelEn)
+		if err != nil {
+			return ports.Type{}, err
+		}
+		normalizedEn = &value
+	}
 	if sortOrder != nil {
 		if err := domain.ParseSort(*sortOrder); err != nil {
 			return ports.Type{}, err
 		}
 	}
-	item, err := h.repo.Update(ctx, code, normalized, sortOrder, active)
+	item, err := h.repo.Update(ctx, code, normalized, normalizedEn, sortOrder, active)
 	if err != nil {
 		return ports.Type{}, fmt.Errorf("update review type: %w", err)
 	}

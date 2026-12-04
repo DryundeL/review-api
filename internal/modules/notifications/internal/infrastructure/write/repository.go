@@ -40,7 +40,7 @@ func (r *Repository) EnsureDefaults(ctx context.Context, userID uuid.UUID) error
 
 func (r *Repository) List(ctx context.Context, userID uuid.UUID) ([]ports.PrefItem, error) {
 	const query = `
-		SELECT t.name, t.title, t.text,
+		SELECT t.name, t.title, t.text, COALESCE(t.title_en, ''), COALESCE(t.text_en, ''),
 			CASE t.name
 				WHEN 'like' THEN COALESCE(s.like_enabled, TRUE)
 				WHEN 'follow' THEN COALESCE(s.follow_enabled, TRUE)
@@ -62,7 +62,7 @@ func (r *Repository) List(ctx context.Context, userID uuid.UUID) ([]ports.PrefIt
 	out := make([]ports.PrefItem, 0, 3)
 	for rows.Next() {
 		var item ports.PrefItem
-		if err := rows.Scan(&item.Name, &item.Title, &item.Text, &item.Enabled); err != nil {
+		if err := rows.Scan(&item.Name, &item.Title, &item.Text, &item.TitleEn, &item.TextEn, &item.Enabled); err != nil {
 			return nil, fmt.Errorf("list notification settings: %w", err)
 		}
 		out = append(out, item)
@@ -110,9 +110,13 @@ func (r *Repository) TypeEnabled(ctx context.Context, userID uuid.UUID, name str
 }
 
 func (r *Repository) TypeMeta(ctx context.Context, name string) (ports.TypeMeta, error) {
-	const query = `SELECT name, title, text FROM notification_types WHERE name = $1`
+	const query = `
+		SELECT name, title, text, COALESCE(title_en, ''), COALESCE(text_en, '')
+		FROM notification_types
+		WHERE name = $1
+	`
 	var meta ports.TypeMeta
-	err := r.queryRow(ctx, query, name).Scan(&meta.Name, &meta.Title, &meta.Text)
+	err := r.queryRow(ctx, query, name).Scan(&meta.Name, &meta.Title, &meta.Text, &meta.TitleEn, &meta.TextEn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.TypeMeta{}, contract.ErrNotFound
 	}
@@ -141,10 +145,13 @@ func (r *Repository) Insert(ctx context.Context, item ports.Notification) (bool,
 
 func (r *Repository) ListInbox(ctx context.Context, userID uuid.UUID, limit, offset int) ([]ports.Notification, error) {
 	const query = `
-		SELECT id, user_id, type_name, title, body, actor_id, review_id, read_at, created_at, comment_id, parent_comment_id
-		FROM notifications
-		WHERE user_id = $1
-		ORDER BY created_at DESC, id DESC
+		SELECT n.id, n.user_id, n.type_name, n.title, n.body, n.actor_id, n.review_id, n.read_at, n.created_at,
+			n.comment_id, n.parent_comment_id,
+			COALESCE(t.text, ''), COALESCE(t.title_en, ''), COALESCE(t.text_en, '')
+		FROM notifications n
+		LEFT JOIN notification_types t ON t.name = n.type_name
+		WHERE n.user_id = $1
+		ORDER BY n.created_at DESC, n.id DESC
 		LIMIT $2 OFFSET $3
 	`
 	rows, err := r.query(ctx, query, userID, limit, offset)
@@ -158,6 +165,7 @@ func (r *Repository) ListInbox(ctx context.Context, userID uuid.UUID, limit, off
 		if err := rows.Scan(
 			&item.ID, &item.UserID, &item.TypeName, &item.Title, &item.Body,
 			&item.ActorID, &item.ReviewID, &item.ReadAt, &item.CreatedAt, &item.CommentID, &item.ParentCommentID,
+			&item.Type.Text, &item.Type.TitleEn, &item.Type.TextEn,
 		); err != nil {
 			return nil, fmt.Errorf("list notifications: %w", err)
 		}

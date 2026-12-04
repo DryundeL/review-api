@@ -13,12 +13,14 @@ import (
 	"review-api/internal/modules/reviews/internal/application/command"
 	"review-api/internal/modules/reviews/internal/application/ports"
 	"review-api/internal/modules/reviews/internal/application/query"
+	"review-api/internal/platform/i18n"
 )
 
 // StatusItem is one fixed status from the module config.
 type StatusItem struct {
-	Code  string
-	Label string
+	Code    string
+	Label   string
+	LabelEn string
 }
 
 // StatusCatalog is the read-only status config served to the client.
@@ -106,14 +108,15 @@ func (h *Handler) List(c echo.Context) error {
 		return mapError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "public, max-age=60")
-	return c.JSON(http.StatusOK, listResponse{Items: publicTypes(items)})
+	return c.JSON(http.StatusOK, listResponse{Items: publicTypes(items, i18n.FromContext(c.Request().Context()))})
 }
 
 func (h *Handler) Statuses(c echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "public, max-age=300")
+	locale := i18n.FromContext(c.Request().Context())
 	return c.JSON(http.StatusOK, statusesResponse{
-		Publication: statusItems(h.statuses.Publication),
-		Release:     statusItems(h.statuses.Release),
+		Publication: statusItems(h.statuses.Publication, locale),
+		Release:     statusItems(h.statuses.Release, locale),
 	})
 }
 
@@ -131,7 +134,7 @@ func (h *Handler) Create(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
 	}
-	item, err := h.create.Handle(c.Request().Context(), body.Code, body.Label, body.SortOrder, body.IsActive)
+	item, err := h.create.Handle(c.Request().Context(), body.Code, body.Label, body.labelEn(), body.SortOrder, body.IsActive)
 	if err != nil {
 		return mapError(err)
 	}
@@ -144,7 +147,7 @@ func (h *Handler) Update(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
 	}
-	item, err := h.update.Handle(c.Request().Context(), c.Param("code"), body.LabelPtr(), body.SortOrder, body.IsActive)
+	item, err := h.update.Handle(c.Request().Context(), c.Param("code"), body.LabelPtr(), body.LabelEn, body.SortOrder, body.IsActive)
 	if err != nil {
 		return mapError(err)
 	}
@@ -153,10 +156,19 @@ func (h *Handler) Update(c echo.Context) error {
 }
 
 type typeBody struct {
-	Code      string `json:"code"`
-	Label     string `json:"label"`
-	SortOrder *int   `json:"sortOrder"`
-	IsActive  *bool  `json:"isActive"`
+	Code  string `json:"code"`
+	Label string `json:"label"`
+	// LabelEn is optional; on PATCH an empty string removes the translation.
+	LabelEn   *string `json:"labelEn"`
+	SortOrder *int    `json:"sortOrder"`
+	IsActive  *bool   `json:"isActive"`
+}
+
+func (b typeBody) labelEn() string {
+	if b.LabelEn == nil {
+		return ""
+	}
+	return *b.LabelEn
 }
 
 func (b typeBody) LabelPtr() *string {
@@ -170,11 +182,13 @@ func (b typeBody) LabelPtr() *string {
 }
 
 type typeResponse struct {
-	ImageURL  string `json:"imageUrl"`
-	Code      string `json:"code"`
-	Label     string `json:"label"`
-	SortOrder int    `json:"sortOrder"`
-	IsActive  *bool  `json:"isActive,omitempty"`
+	ImageURL string `json:"imageUrl"`
+	Code     string `json:"code"`
+	Label    string `json:"label"`
+	// LabelEn is filled only in admin responses: public ones carry the localized label.
+	LabelEn   *string `json:"labelEn,omitempty"`
+	SortOrder int     `json:"sortOrder"`
+	IsActive  *bool   `json:"isActive,omitempty"`
 }
 
 type listResponse struct {
@@ -191,10 +205,11 @@ type statusesResponse struct {
 	Release     []statusItem `json:"release"`
 }
 
-func publicTypes(items []ports.Type) []typeResponse {
+func publicTypes(items []ports.Type, locale i18n.Locale) []typeResponse {
 	out := make([]typeResponse, 0, len(items))
 	for _, item := range items {
-		out = append(out, typeResponse{ImageURL: item.ImageURL, Code: item.Code, Label: item.Label, SortOrder: item.SortOrder})
+		label := i18n.Pick(locale, item.Label, item.LabelEn)
+		out = append(out, typeResponse{ImageURL: item.ImageURL, Code: item.Code, Label: label, SortOrder: item.SortOrder})
 	}
 	return out
 }
@@ -209,13 +224,17 @@ func adminTypes(items []ports.Type) []typeResponse {
 
 func adminType(item ports.Type) typeResponse {
 	active := item.IsActive
-	return typeResponse{ImageURL: item.ImageURL, Code: item.Code, Label: item.Label, SortOrder: item.SortOrder, IsActive: &active}
+	labelEn := item.LabelEn
+	return typeResponse{
+		ImageURL: item.ImageURL, Code: item.Code, Label: item.Label, LabelEn: &labelEn,
+		SortOrder: item.SortOrder, IsActive: &active,
+	}
 }
 
-func statusItems(items []StatusItem) []statusItem {
+func statusItems(items []StatusItem, locale i18n.Locale) []statusItem {
 	out := make([]statusItem, 0, len(items))
 	for _, item := range items {
-		out = append(out, statusItem{Code: item.Code, Label: item.Label})
+		out = append(out, statusItem{Code: item.Code, Label: i18n.Pick(locale, item.Label, item.LabelEn)})
 	}
 	return out
 }

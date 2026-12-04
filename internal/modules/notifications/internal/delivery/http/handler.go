@@ -16,6 +16,8 @@ import (
 	"review-api/internal/modules/notifications/internal/application/command"
 	"review-api/internal/modules/notifications/internal/application/ports"
 	"review-api/internal/modules/notifications/internal/application/query"
+	"review-api/internal/modules/notifications/internal/domain"
+	"review-api/internal/platform/i18n"
 )
 
 type UserResolver interface {
@@ -59,7 +61,7 @@ func (h *Handler) GetSettings(c echo.Context) error {
 		return mapError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, prefsListResponse{Items: prefsJSON(items)})
+	return c.JSON(http.StatusOK, prefsListResponse{Items: prefsJSON(items, i18n.FromContext(c.Request().Context()))})
 }
 
 func (h *Handler) PatchSettings(c echo.Context) error {
@@ -80,7 +82,7 @@ func (h *Handler) PatchSettings(c echo.Context) error {
 		return mapError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, prefsListResponse{Items: prefsJSON(items)})
+	return c.JSON(http.StatusOK, prefsListResponse{Items: prefsJSON(items, i18n.FromContext(c.Request().Context()))})
 }
 
 func (h *Handler) List(c echo.Context) error {
@@ -97,7 +99,7 @@ func (h *Handler) List(c echo.Context) error {
 		return mapError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, inboxListResponse{Items: inboxJSON(items)})
+	return c.JSON(http.StatusOK, inboxListResponse{Items: inboxJSON(items, i18n.FromContext(c.Request().Context()))})
 }
 
 func (h *Handler) Unread(c echo.Context) error {
@@ -214,19 +216,26 @@ type unreadResponse struct {
 	Count int64 `json:"count"`
 }
 
-func prefsJSON(items []ports.PrefItem) []prefJSON {
+func prefsJSON(items []ports.PrefItem, locale i18n.Locale) []prefJSON {
 	out := make([]prefJSON, 0, len(items))
 	for _, item := range items {
 		out = append(out, prefJSON{
-			Name: item.Name, Title: item.Title, Text: item.Text, Enabled: item.Enabled,
+			Name:    item.Name,
+			Title:   i18n.Pick(locale, item.Title, item.TitleEn),
+			Text:    i18n.Pick(locale, item.Text, item.TextEn),
+			Enabled: item.Enabled,
 		})
 	}
 	return out
 }
 
-func inboxJSON(items []ports.Notification) []inboxItemJSON {
+func inboxJSON(items []ports.Notification, locale i18n.Locale) []inboxItemJSON {
 	out := make([]inboxItemJSON, 0, len(items))
 	for _, item := range items {
+		if locale == i18n.EN {
+			item.Title = i18n.Pick(locale, item.Title, item.Type.TitleEn)
+			item.Body = domain.LocalizeBody(item.Body, item.Type.Text, item.Type.TextEn)
+		}
 		row := inboxItemJSON{
 			ID:              item.ID.String(),
 			CommentID:       item.CommentID,

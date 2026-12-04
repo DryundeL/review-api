@@ -22,6 +22,7 @@ type ReviewType struct {
 	ImageURL  string
 	Code      string
 	Label     string
+	LabelEn   string
 	SortOrder int
 	IsActive  bool
 }
@@ -53,6 +54,18 @@ func ParseLabel(value string) (string, error) {
 	value = strings.TrimSpace(strings.Map(dropControl, value))
 	if value == "" || utf8.RuneCountInString(value) > maxLabelLen {
 		return "", contract.FieldError{Field: "label"}
+	}
+	return value, nil
+}
+
+// ParseLabelEn validates the optional English label; empty means "no translation".
+func ParseLabelEn(value string) (string, error) {
+	value = strings.TrimSpace(strings.Map(dropControl, value))
+	if value == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(value) > maxLabelLen {
+		return "", contract.FieldError{Field: "labelEn"}
 	}
 	return value, nil
 }

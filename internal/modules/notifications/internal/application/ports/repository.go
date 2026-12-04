@@ -11,6 +11,8 @@ type PrefItem struct {
 	Name    string
 	Title   string
 	Text    string
+	TitleEn string
+	TextEn  string
 	Enabled bool
 }
 
@@ -28,9 +30,11 @@ type PrefRepository interface {
 }
 
 type TypeMeta struct {
-	Name  string
-	Title string
-	Text  string
+	Name    string
+	Title   string
+	Text    string
+	TitleEn string
+	TextEn  string
 }
 
 type Notification struct {
@@ -45,6 +49,8 @@ type Notification struct {
 	ReviewID        *uuid.UUID
 	ReadAt          *time.Time
 	CreatedAt       time.Time
+	// Type holds the current type texts; filled by ListInbox only, for read-time localization.
+	Type TypeMeta
 }
 
 type InboxRepository interface {

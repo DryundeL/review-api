@@ -130,6 +130,10 @@ func TestListsSchemaIntegration(t *testing.T) {
 	exec(`INSERT INTO list_reports (id, result_id, reporter_id, reason_code) VALUES ($1, $2, $3, 'abuse')`, uuid.New(), res, user)
 
 	// Rolling back mixed templates is refused while any exist: older code cannot read a NULL type.
+	// Later migrations are rolled back first so the next step down is 00036.
+	if err := database.MigrateDownTo(ctx, pool, 36); err != nil {
+		t.Fatal(err)
+	}
 	if err := database.MigrateDown(ctx, pool); err == nil || !strings.Contains(err.Error(), "mixed list templates exist") {
 		t.Fatalf("down with a mixed template: %v", err)
 	}

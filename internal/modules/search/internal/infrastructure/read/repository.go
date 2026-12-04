@@ -27,7 +27,7 @@ func (r *Repository) TopMedia(ctx context.Context, limit int) ([]ports.MediaTren
 		return nil, contract.ErrInvalid
 	}
 	const q = `
-		SELECT mo.id, mo.title, mo.original_title, mo.type, mo.poster_url, COUNT(*)::bigint AS reviews_count
+		SELECT mo.id, mo.title, COALESCE(mo.original_title, ''), mo.type, mo.poster_url, COUNT(*)::bigint AS reviews_count
 		FROM reviews r
 		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
 		WHERE r.status = 'published'
@@ -179,7 +179,7 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 	const sql = `
 		SELECT r.id, r.title, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
-			mo.id, mo.title, mo.original_title, mo.type, mo.poster_url,
+			mo.id, mo.title, COALESCE(mo.original_title, ''), mo.type, mo.poster_url,
 			r.rating, r.likes_count, r.views_count
 		FROM reviews r
 		INNER JOIN users u ON u.id = r.author_id
@@ -222,7 +222,7 @@ func (r *Repository) SearchMedia(ctx context.Context, q string, limit int) ([]po
 	}
 	like := escapeLike(q)
 	const sql = `
-		SELECT id, title, original_title, type, poster_url
+		SELECT id, title, COALESCE(original_title, ''), type, poster_url
 		FROM catalog_items
 		WHERE title ILIKE '%' || $1 || '%' ESCAPE '\'
 			OR original_title ILIKE '%' || $1 || '%' ESCAPE '\'

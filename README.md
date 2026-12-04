@@ -38,11 +38,10 @@ go run ./cmd/bot
 - `GET /v1/review-types` — активные типы обзоров
 - `GET /v1/review-statuses` — фиксированные статусы публикации и релиза
 - `GET /v1/admin/review-types` — все типы, заголовок `X-Admin-Token`
-- `POST /v1/admin/review-types` — добавить тип, тот же заголовок
 - `PATCH /v1/admin/review-types/:code` — подпись, порядок, `isActive`, тот же заголовок
 - `GET /v1/media-objects?q=&type=&limit=` — тайтлы каталога (поиск по `title` и `originalTitle`)
-- `GET /v1/media-objects/:id` — общая информация о произведении, включая `info`
-- `GET /v1/media-objects/:id/top-reviews` — до 5 опубликованных обзоров по лайкам (убывание); при равенстве — `created_at DESC, id DESC`. Ответ `{ "items": [...] }` в формате списка обзоров; без обзоров — пустой массив, неизвестный UUID — 404. Авторизация необязательна; с Bearer возвращается голос пользователя. Параметры пагинации не применяются.
+- `GET /v1/media-objects/:type/:id` — общая информация о произведении, включая `info`
+- `GET /v1/media-objects/:type/:id/top-reviews` — до 5 опубликованных обзоров по лайкам (убывание); при равенстве — `created_at DESC, id DESC`. Ответ `{ "items": [...] }` в формате списка обзоров; без обзоров — пустой массив, неизвестный тип или UUID — 404. Авторизация необязательна; с Bearer возвращается голос пользователя. Параметры пагинации не применяются.
 - `POST /v1/admin/media-objects/import` — пакетный импорт JSON или CSV, заголовок `X-Admin-Token`
   - JSON: `{ "items": [{ "title": "Матрица", "originalTitle": "The Matrix", "type": "movie", "info": { "genre": "sci-fi", "releaseYear": 1999, "releaseStatus": "completed" } }] }`. Поля `posterUrl`, `externalSource`, `externalId` остаются на верхнем уровне.
   - CSV header: `title,original_title,type,info,poster_url,external_source,external_id`; обязательны `title,type,info`. В `info` — JSON-объект с экранированием по правилам CSV: `"{""genre"":""sci-fi"",""releaseYear"":1999,""releaseStatus"":""completed""}"`.

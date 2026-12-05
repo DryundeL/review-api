@@ -148,4 +148,105 @@ func TestSitemapIntegration(t *testing.T) {
 	if len(p.Items) != 1 || p.Items[0].ID != id(5) {
 		t.Fatalf("private profile leaked: %+v", p)
 	}
+
+	// updatedAt: the latest published version, normalized to UTC seconds.
+	exec(`UPDATE reviews SET published_at = '2026-11-01T00:00:00Z' WHERE id = $1`, id(21))
+	exec(`UPDATE reviews SET published_at = '2026-11-02T06:04:05.678+03:00' WHERE id = $1`, id(23))
+	exec(`UPDATE users SET created_at = '2026-01-01T00:00:00Z' WHERE id = $1`, id(3))
+	type datedPage struct {
+		Items []struct {
+			Type      string `json:"type"`
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updatedAt"`
+		} `json:"items"`
+		NextCursor string `json:"nextCursor"`
+	}
+	getDated := func(path string) datedPage {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: status=%d body=%s", path, rec.Code, rec.Body.String())
+		}
+		var p datedPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Items == nil {
+			t.Fatal("items must be an array")
+		}
+		return p
+	}
+	dates := map[string]string{}
+	for _, item := range getDated("/v1/sitemap/reviews").Items {
+		dates["review:"+item.ID] = item.UpdatedAt
+	}
+	for _, item := range getDated("/v1/sitemap/authors").Items {
+		dates["author:"+item.ID] = item.UpdatedAt
+	}
+	for key, want := range map[string]string{
+		"review:" + id(21): "2026-11-01T00:00:00Z",
+		"review:" + id(23): "2026-11-02T03:04:05Z",
+		"author:" + id(1):  "2026-11-01T00:00:00Z", // latest published review
+		"author:" + id(3):  "2026-01-01T00:00:00Z", // no reviews: account creation
+	} {
+		if dates[key] != want {
+			t.Fatalf("%s updatedAt=%q want %q", key, dates[key], want)
+		}
+	}
+
+	t.Run("media", func(t *testing.T) {
+		exec(`INSERT INTO books (id,title,info) VALUES ($1,'Book','{"releaseStatus":"completed"}'),($2,'Book','{"releaseStatus":"completed"}')`, id(31), id(32))
+		// Same UUID in two types: only the (type, id) pair is unique.
+		exec(`INSERT INTO games (id,title,info) VALUES ($1,'Game','{"releaseStatus":"completed"}')`, id(11))
+		exec(`INSERT INTO reviews (id,author_id,reviewable_type,reviewable_id,title,rating,status,published_at) VALUES
+			($1,$5,'book',$7,'Published',8,'published','2026-10-01T00:00:00Z'),
+			($2,$5,'book',$8,'Draft',8,'draft',NULL),
+			($3,$5,'movie',$9,'Published',8,'published','2026-10-02T00:00:00Z'),
+			($4,$6,'game',$10,'Published',8,'published','2026-10-03T00:00:00Z')`,
+			id(41), id(42), id(43), id(44), id(3), id(4), id(31), id(32), id(13), id(11))
+		got := []string{}
+		cursor := ""
+		for n := 0; ; n++ {
+			if n > 5 {
+				t.Fatal("pagination did not terminate")
+			}
+			p := getDated("/v1/sitemap/media?limit=2&cursor=" + cursor)
+			if len(p.Items) > 2 {
+				t.Fatalf("page over limit: %+v", p)
+			}
+			for _, item := range p.Items {
+				got = append(got, item.Type+":"+item.ID+"@"+item.UpdatedAt)
+			}
+			if p.NextCursor == "" {
+				break
+			}
+			if last := p.Items[len(p.Items)-1]; p.NextCursor != last.Type+":"+last.ID {
+				t.Fatalf("cursor %q does not point at the last item", p.NextCursor)
+			}
+			cursor = p.NextCursor
+		}
+		// Drafts and works without reviews (movie 12, 14, 15, book 32) are excluded.
+		want := []string{
+			"book:" + id(31) + "@2026-10-01T00:00:00Z",
+			"game:" + id(11) + "@2026-10-03T00:00:00Z",
+			"movie:" + id(11) + "@2026-11-02T03:04:05Z", // latest of two published reviews
+			"movie:" + id(13) + "@2026-10-02T00:00:00Z",
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("media=%v want=%v", got, want)
+		}
+		// Unpublishing the only review removes the work, also behind a cursor.
+		exec(`UPDATE reviews SET status = 'draft' WHERE id = $1`, id(43))
+		p := getDated("/v1/sitemap/media?cursor=movie:" + id(11))
+		if len(p.Items) != 0 || p.NextCursor != "" {
+			t.Fatalf("unpublished work leaked: %+v", p)
+		}
+		for _, path := range []string{
+			"media?limit=0", "media?limit=1001", "media?cursor=" + id(11), "media?cursor=unknown:" + id(11),
+			"media?cursor=movie:bad", "media?cursor=movie:" + uuid.Nil.String(),
+		} {
+			get("/v1/sitemap/"+path, 422)
+		}
+	})
 }

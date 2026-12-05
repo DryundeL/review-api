@@ -1,6 +1,6 @@
 # Изменения API от 2026-12-05
 
-Два изменения: локализация ответов (не ломает API) и адресация произведений парой «тип + UUID» (ломает).
+Три изменения: адресация произведений парой «тип + UUID» (ломает API), локализация ответов и sitemap произведений (оба не ломают API).
 
 ## 1. Произведение теперь адресуется парой `type` + `id`
 
@@ -38,3 +38,10 @@
 В админке `PATCH /admin/review-types/:code` принимает необязательное `labelEn`.
 
 Подробности: [frontend-catalog-types.md](frontend-catalog-types.md), [frontend-localization.md](frontend-localization.md).
+
+## 3. Sitemap: произведения и `updatedAt`
+
+- Новый `GET /sitemap/media?limit=&cursor=` возвращает только произведения, у которых есть опубликованный обзор. Элемент ответа — `{ "type", "id", "updatedAt" }`, курсор непрозрачный, `limit` до 1000.
+- В элементы `GET /sitemap/reviews` и `GET /sitemap/authors` добавлено поле `updatedAt` (UTC, с точностью до секунды) для `<lastmod>`. Существующие поля не менялись.
+
+Подробности: [frontend-api-changes.md](frontend-api-changes.md#данные-для-sitemap).

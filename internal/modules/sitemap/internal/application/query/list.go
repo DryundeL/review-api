@@ -4,13 +4,21 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
+	catalog "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/sitemap/internal/application/ports"
 )
 
 var ErrInvalid = errors.New("invalid sitemap request")
+
+const (
+	defaultLimit = 500
+	maxLimit     = 1000
+)
 
 type Request struct {
 	Entity string
@@ -19,7 +27,8 @@ type Request struct {
 }
 
 type Item struct {
-	ID uuid.UUID `json:"id"`
+	ID        uuid.UUID `json:"id"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 type Page struct {
@@ -27,15 +36,28 @@ type Page struct {
 	NextCursor string `json:"nextCursor"`
 }
 
+type MediaRequest struct {
+	After catalog.Key // zero value: first page
+	Limit int
+}
+
+type MediaItem struct {
+	Type      string    `json:"type"`
+	ID        uuid.UUID `json:"id"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type MediaPage struct {
+	Items      []MediaItem `json:"items"`
+	NextCursor string      `json:"nextCursor"`
+}
+
 func ParseRequest(entity, limit, cursor string) (Request, error) {
-	req := Request{Entity: entity, Limit: 500}
-	if limit != "" {
-		n, err := strconv.Atoi(limit)
-		if err != nil {
-			return Request{}, ErrInvalid
-		}
-		req.Limit = n
+	n, err := parseLimit(limit)
+	if err != nil {
+		return Request{}, err
 	}
+	req := Request{Entity: entity, Limit: n}
 	if cursor != "" {
 		id, err := uuid.Parse(cursor)
 		if err != nil || id == uuid.Nil {
@@ -49,9 +71,53 @@ func ParseRequest(entity, limit, cursor string) (Request, error) {
 	return req, nil
 }
 
-func valid(req Request) bool {
-	return (req.Entity == "reviews" || req.Entity == "authors") && req.Limit >= 1 && req.Limit <= 1000
+// ParseMediaRequest accepts the cursor "<type>:<uuid>" that MediaPage.NextCursor produces.
+func ParseMediaRequest(limit, cursor string) (MediaRequest, error) {
+	n, err := parseLimit(limit)
+	if err != nil {
+		return MediaRequest{}, err
+	}
+	req := MediaRequest{Limit: n}
+	if cursor != "" {
+		typeCode, id, ok := strings.Cut(cursor, ":")
+		if !ok {
+			return MediaRequest{}, ErrInvalid
+		}
+		key, err := catalog.ParseKey(typeCode, id)
+		if err != nil || key.Type != typeCode {
+			return MediaRequest{}, ErrInvalid
+		}
+		req.After = key
+	}
+	if !validLimit(req.Limit) {
+		return MediaRequest{}, ErrInvalid
+	}
+	return req, nil
 }
+
+func parseLimit(limit string) (int, error) {
+	if limit == "" {
+		return defaultLimit, nil
+	}
+	n, err := strconv.Atoi(limit)
+	if err != nil {
+		return 0, ErrInvalid
+	}
+	return n, nil
+}
+
+func validLimit(n int) bool { return n >= 1 && n <= maxLimit }
+
+func valid(req Request) bool {
+	return (req.Entity == "reviews" || req.Entity == "authors") && validLimit(req.Limit)
+}
+
+func validMedia(req MediaRequest) bool {
+	return validLimit(req.Limit) && (req.After.IsZero() || (catalog.IsType(req.After.Type) && req.After.ID != uuid.Nil))
+}
+
+// lastmod normalizes timestamps for <lastmod>: UTC, whole seconds.
+func lastmod(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 
 type ListHandler struct{ repo ports.Reader }
 
@@ -61,17 +127,37 @@ func (h *ListHandler) Handle(ctx context.Context, req Request) (Page, error) {
 	if !valid(req) {
 		return Page{}, ErrInvalid
 	}
-	ids, err := h.repo.List(ctx, req.Entity, req.After, req.Limit+1)
+	entries, err := h.repo.List(ctx, req.Entity, req.After, req.Limit+1)
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Items: make([]Item, 0, min(len(ids), req.Limit))}
-	if len(ids) > req.Limit {
-		ids = ids[:req.Limit]
-		page.NextCursor = ids[len(ids)-1].String()
+	page := Page{Items: make([]Item, 0, min(len(entries), req.Limit))}
+	if len(entries) > req.Limit {
+		entries = entries[:req.Limit]
+		page.NextCursor = entries[len(entries)-1].ID.String()
 	}
-	for _, id := range ids {
-		page.Items = append(page.Items, Item{ID: id})
+	for _, e := range entries {
+		page.Items = append(page.Items, Item{ID: e.ID, UpdatedAt: lastmod(e.UpdatedAt)})
+	}
+	return page, nil
+}
+
+func (h *ListHandler) HandleMedia(ctx context.Context, req MediaRequest) (MediaPage, error) {
+	if !validMedia(req) {
+		return MediaPage{}, ErrInvalid
+	}
+	entries, err := h.repo.ListMedia(ctx, req.After, req.Limit+1)
+	if err != nil {
+		return MediaPage{}, err
+	}
+	page := MediaPage{Items: make([]MediaItem, 0, min(len(entries), req.Limit))}
+	if len(entries) > req.Limit {
+		entries = entries[:req.Limit]
+		last := entries[len(entries)-1].Key
+		page.NextCursor = last.Type + ":" + last.ID.String()
+	}
+	for _, e := range entries {
+		page.Items = append(page.Items, MediaItem{Type: e.Key.Type, ID: e.Key.ID, UpdatedAt: lastmod(e.UpdatedAt)})
 	}
 	return page, nil
 }

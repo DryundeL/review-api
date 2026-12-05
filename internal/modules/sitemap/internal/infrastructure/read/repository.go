@@ -5,8 +5,11 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	catalog "review-api/internal/modules/catalog/contract"
+	"review-api/internal/modules/sitemap/internal/application/ports"
 	"review-api/internal/modules/sitemap/internal/application/query"
 )
 
@@ -15,16 +18,42 @@ type Repository struct{ pool *pgxpool.Pool }
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-func (r *Repository) List(ctx context.Context, entity string, after uuid.UUID, limit int) ([]uuid.UUID, error) {
-	var sql string
-	switch entity {
-	case "reviews":
-		sql = `SELECT id FROM reviews WHERE status = 'published' AND id > $1 ORDER BY id LIMIT $2`
-	case "authors":
-		sql = `SELECT u.id FROM users u
+// publishedAtSQL is when the public version of review r last changed. published_at is NULL
+// only for rows written outside the editor; updated_at is the closest substitute.
+const publishedAtSQL = `COALESCE(r.published_at, r.updated_at)`
+
+// users.updated_at moves on every login, so profiles take the date of the latest
+// published review and fall back to the stable account creation date.
+const (
+	reviewsSQL = `SELECT r.id, ` + publishedAtSQL + ` FROM reviews r
+		WHERE r.status = 'published' AND r.id > $1 ORDER BY r.id LIMIT $2`
+	authorsSQL = `SELECT u.id, COALESCE((
+			SELECT max(` + publishedAtSQL + `) FROM reviews r
+			WHERE r.author_id = u.id AND r.status = 'published'
+		), u.created_at)
+		FROM users u
 		LEFT JOIN user_settings s ON s.user_id = u.id
 		WHERE NOT COALESCE(s.is_profile_private, FALSE) AND u.id > $1
 		ORDER BY u.id LIMIT $2`
+	// Grouping the reviews themselves keeps the scan on reviews_reviewable_created_idx in
+	// (type, id) order and stops at the limit. A published review guarantees the catalog row
+	// exists (catalog_item_restrict_reviews), and the code never edits a work, so the card's
+	// own timestamp cannot be later than its reviews.
+	mediaSQL = `SELECT r.reviewable_type, r.reviewable_id, max(` + publishedAtSQL + `)
+		FROM reviews r
+		WHERE r.status = 'published' AND (r.reviewable_type, r.reviewable_id) > ($1, $2)
+		GROUP BY r.reviewable_type, r.reviewable_id
+		ORDER BY r.reviewable_type, r.reviewable_id
+		LIMIT $3`
+)
+
+func (r *Repository) List(ctx context.Context, entity string, after uuid.UUID, limit int) ([]ports.Entry, error) {
+	var sql string
+	switch entity {
+	case "reviews":
+		sql = reviewsSQL
+	case "authors":
+		sql = authorsSQL
 	default:
 		return nil, query.ErrInvalid
 	}
@@ -33,19 +62,35 @@ func (r *Repository) List(ctx context.Context, entity string, after uuid.UUID, l
 	}
 	rows, err := r.pool.Query(ctx, sql, after, limit)
 	if err != nil {
-		return nil, fmt.Errorf("list sitemap IDs: %w", err)
+		return nil, fmt.Errorf("list sitemap %s: %w", entity, err)
 	}
-	defer rows.Close()
-	ids := make([]uuid.UUID, 0, limit)
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan sitemap ID: %w", err)
-		}
-		ids = append(ids, id)
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ports.Entry, error) {
+		var e ports.Entry
+		err := row.Scan(&e.ID, &e.UpdatedAt)
+		return e, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list sitemap %s: %w", entity, err)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list sitemap IDs: %w", err)
+	return entries, nil
+}
+
+func (r *Repository) ListMedia(ctx context.Context, after catalog.Key, limit int) ([]ports.MediaEntry, error) {
+	if limit < 1 || limit > 1001 {
+		return nil, query.ErrInvalid
 	}
-	return ids, nil
+	// The zero key ("", nil UUID) sorts before every real (type, id) pair.
+	rows, err := r.pool.Query(ctx, mediaSQL, after.Type, after.ID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list sitemap media: %w", err)
+	}
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ports.MediaEntry, error) {
+		var e ports.MediaEntry
+		err := row.Scan(&e.Key.Type, &e.Key.ID, &e.UpdatedAt)
+		return e, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list sitemap media: %w", err)
+	}
+	return entries, nil
 }

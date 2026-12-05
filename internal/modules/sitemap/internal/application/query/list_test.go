@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	catalog "review-api/internal/modules/catalog/contract"
+	"review-api/internal/modules/sitemap/internal/application/ports"
 )
 
 func TestParseRequest(t *testing.T) {
@@ -32,10 +36,33 @@ func TestParseRequest(t *testing.T) {
 	}
 }
 
+func TestParseMediaRequest(t *testing.T) {
+	id := uuid.New()
+	req, err := ParseMediaRequest("", "")
+	if err != nil || req.Limit != 500 || !req.After.IsZero() {
+		t.Fatalf("default request: %+v, %v", req, err)
+	}
+	req, err = ParseMediaRequest("1000", "anime_movie:"+id.String())
+	if err != nil || req.Limit != 1000 || req.After != (catalog.Key{Type: "anime_movie", ID: id}) {
+		t.Fatalf("explicit request: %+v, %v", req, err)
+	}
+	for _, input := range [][2]string{
+		{"0", ""}, {"1001", ""}, {"abc", ""},
+		{"", id.String()}, {"", "movie"}, {"", "movie:"}, {"", ":" + id.String()},
+		{"", "unknown:" + id.String()}, {"", "movie:bad"}, {"", "movie:" + uuid.Nil.String()},
+		{"", " movie:" + id.String()}, {"", "movie:" + id.String() + ":x"},
+	} {
+		if _, err := ParseMediaRequest(input[0], input[1]); err == nil {
+			t.Fatalf("accepted invalid request: %v", input)
+		}
+	}
+}
+
 func TestPagination(t *testing.T) {
-	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	at := time.Date(2026, 12, 1, 13, 0, 0, 123456789, time.FixedZone("UTC+3", 3*3600))
+	entries := []ports.Entry{{ID: uuid.New(), UpdatedAt: at}, {ID: uuid.New(), UpdatedAt: at}, {ID: uuid.New(), UpdatedAt: at}}
 	for _, count := range []int{0, 1, 2, 3} {
-		h := NewListHandler(&stubReader{ids: ids[:count]})
+		h := NewListHandler(&stubReader{entries: entries[:count]})
 		page, err := h.Handle(context.Background(), Request{Entity: "reviews", Limit: 2})
 		if err != nil {
 			t.Fatal(err)
@@ -45,15 +72,18 @@ func TestPagination(t *testing.T) {
 			t.Fatalf("page: %+v", page)
 		}
 		if count > 2 {
-			if page.NextCursor != ids[1].String() {
+			if page.NextCursor != entries[1].ID.String() {
 				t.Fatalf("cursor: %q", page.NextCursor)
 			}
 		} else if page.NextCursor != "" {
 			t.Fatalf("unexpected cursor: %q", page.NextCursor)
 		}
 		for i, item := range page.Items {
-			if item.ID != ids[i] {
+			if item.ID != entries[i].ID {
 				t.Fatal("ID changed")
+			}
+			if !item.UpdatedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) || item.UpdatedAt.Location() != time.UTC {
+				t.Fatalf("updatedAt: %v", item.UpdatedAt)
 			}
 		}
 	}
@@ -63,11 +93,68 @@ func TestPagination(t *testing.T) {
 	}
 }
 
-type stubReader struct {
-	ids []uuid.UUID
-	err error
+func TestMediaPagination(t *testing.T) {
+	keys := []catalog.Key{{Type: "book", ID: uuid.New()}, {Type: "movie", ID: uuid.New()}, {Type: "movie", ID: uuid.New()}}
+	media := make([]ports.MediaEntry, len(keys))
+	for i, k := range keys {
+		media[i] = ports.MediaEntry{Key: k}
+	}
+	for _, count := range []int{0, 1, 2, 3} {
+		stub := &stubReader{media: media[:count]}
+		after := catalog.Key{Type: "anime_movie", ID: uuid.New()}
+		page, err := NewListHandler(stub).HandleMedia(context.Background(), MediaRequest{After: after, Limit: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stub.after != after || stub.limit != 3 {
+			t.Fatalf("repository got after=%v limit=%d", stub.after, stub.limit)
+		}
+		if page.Items == nil || len(page.Items) != min(count, 2) {
+			t.Fatalf("page: %+v", page)
+		}
+		wantCursor := ""
+		if count > 2 {
+			wantCursor = "movie:" + keys[1].ID.String()
+		}
+		if page.NextCursor != wantCursor {
+			t.Fatalf("cursor: %q want %q", page.NextCursor, wantCursor)
+		}
+		for i, item := range page.Items {
+			if item.Type != keys[i].Type || item.ID != keys[i].ID {
+				t.Fatal("key changed")
+			}
+		}
+		// The cursor we produce must be accepted back.
+		if wantCursor != "" {
+			if req, err := ParseMediaRequest("2", wantCursor); err != nil || req.After != keys[1] {
+				t.Fatalf("round trip: %+v, %v", req, err)
+			}
+		}
+	}
+	for _, req := range []MediaRequest{
+		{Limit: 0}, {Limit: 1001},
+		{After: catalog.Key{Type: "unknown", ID: uuid.New()}, Limit: 1},
+		{After: catalog.Key{Type: "movie"}, Limit: 1},
+	} {
+		if _, err := NewListHandler(&stubReader{}).HandleMedia(context.Background(), req); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted %+v: %v", req, err)
+		}
+	}
 }
 
-func (s *stubReader) List(context.Context, string, uuid.UUID, int) ([]uuid.UUID, error) {
-	return s.ids, s.err
+type stubReader struct {
+	entries []ports.Entry
+	media   []ports.MediaEntry
+	err     error
+	after   catalog.Key
+	limit   int
+}
+
+func (s *stubReader) List(context.Context, string, uuid.UUID, int) ([]ports.Entry, error) {
+	return s.entries, s.err
+}
+
+func (s *stubReader) ListMedia(_ context.Context, after catalog.Key, limit int) ([]ports.MediaEntry, error) {
+	s.after, s.limit = after, limit
+	return s.media, s.err
 }

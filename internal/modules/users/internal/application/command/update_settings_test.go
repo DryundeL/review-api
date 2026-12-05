@@ -14,6 +14,7 @@ import (
 type settingsFakeRepo struct {
 	fakeRepo
 	stored domain.Settings
+	calls  int
 }
 
 func (f *settingsFakeRepo) GetSettings(_ context.Context, userID uuid.UUID) (domain.Settings, error) {
@@ -24,16 +25,20 @@ func (f *settingsFakeRepo) GetSettings(_ context.Context, userID uuid.UUID) (dom
 	return f.stored, nil
 }
 
-func (f *settingsFakeRepo) UpdateSettings(_ context.Context, userID uuid.UUID, language *string, allow *bool, private *bool) (domain.Settings, error) {
+func (f *settingsFakeRepo) UpdateSettings(_ context.Context, userID uuid.UUID, patch domain.SettingsPatch) (domain.Settings, error) {
+	f.calls++
 	f.stored.UserID = userID
-	if language != nil {
-		f.stored.Language = *language
+	if patch.Language != nil {
+		f.stored.Language = *patch.Language
 	}
-	if allow != nil {
-		f.stored.AllowNotifications = *allow
+	if patch.AllowNotifications != nil {
+		f.stored.AllowNotifications = *patch.AllowNotifications
 	}
-	if private != nil {
-		f.stored.IsProfilePrivate = *private
+	if patch.IsProfilePrivate != nil {
+		f.stored.IsProfilePrivate = *patch.IsProfilePrivate
+	}
+	if patch.Theme != nil {
+		f.stored.Theme = *patch.Theme
 	}
 	return f.stored, nil
 }
@@ -73,6 +78,35 @@ func TestUpdateSettingsPrivacy(t *testing.T) {
 		got, err := h.Handle(context.Background(), id, UpdateSettingsInput{IsProfilePrivate: &private})
 		if err != nil || got.IsProfilePrivate != private || got.Language != "ru" || !got.AllowNotifications {
 			t.Fatalf("settings=%+v err=%v", got, err)
+		}
+	}
+}
+
+func TestUpdateSettingsTheme(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	repo := &settingsFakeRepo{stored: domain.Settings{UserID: id, Language: "ru", Theme: domain.ThemeSystem, AllowNotifications: true}}
+	h := NewUpdateSettingsHandler(repo)
+	for _, theme := range []string{domain.ThemeLight, domain.ThemeDark, domain.ThemeSystem} {
+		got, err := h.Handle(context.Background(), id, UpdateSettingsInput{Theme: &theme})
+		if err != nil || got.Theme != theme || got.Language != "ru" || !got.AllowNotifications {
+			t.Fatalf("theme=%q settings=%+v err=%v", theme, got, err)
+		}
+	}
+}
+
+func TestUpdateSettingsRejectsUnknownTheme(t *testing.T) {
+	t.Parallel()
+	for _, theme := range []string{"", "Dark", " light", "auto", "dark\x00"} {
+		repo := &settingsFakeRepo{stored: domain.Settings{UserID: uuid.New(), Theme: domain.ThemeSystem}}
+		h := NewUpdateSettingsHandler(repo)
+		_, err := h.Handle(context.Background(), uuid.New(), UpdateSettingsInput{Theme: &theme})
+		var field contract.FieldError
+		if !errors.As(err, &field) || field.Field != "theme" {
+			t.Fatalf("theme=%q err=%v", theme, err)
+		}
+		if repo.calls != 0 || repo.stored.Theme != domain.ThemeSystem {
+			t.Fatalf("theme=%q reached repository: %+v", theme, repo.stored)
 		}
 	}
 }

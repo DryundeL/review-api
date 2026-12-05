@@ -138,9 +138,16 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 		}
 	}
 	check("GET", path, "", "", 200)
+	if rec := check("GET", "/settings", "owner", "", 200); !strings.Contains(rec.Body.String(), `"theme":"system"`) {
+		t.Fatalf("default theme: %s", rec.Body.String())
+	}
+	if rec := check("PATCH", "/settings", "owner", `{"theme":"light"}`, 200); !strings.Contains(rec.Body.String(), `"theme":"light"`) {
+		t.Fatalf("patch theme: %s", rec.Body.String())
+	}
+	check("PATCH", "/settings", "owner", `{"theme":"neon"}`, 422)
 	check("PATCH", "/settings", "owner", `{"isProfilePrivate":true}`, 200)
 	rec := check("GET", "/settings", "owner", "", 200)
-	if !strings.Contains(rec.Body.String(), `"isProfilePrivate":true`) {
+	if !strings.Contains(rec.Body.String(), `"isProfilePrivate":true`) || !strings.Contains(rec.Body.String(), `"theme":"light"`) {
 		t.Fatal(rec.Body.String())
 	}
 	// Telegram refreshes must preserve the privacy preference.

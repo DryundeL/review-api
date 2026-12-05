@@ -115,6 +115,7 @@ func (h *Handler) PatchSettings(c echo.Context) error {
 		Language:           body.Language,
 		AllowNotifications: body.AllowNotifications,
 		IsProfilePrivate:   body.IsProfilePrivate,
+		Theme:              body.Theme,
 	})
 	if err != nil {
 		return mapSettingsError(err)
@@ -233,12 +234,14 @@ type profileResponse struct {
 type settingsResponse struct {
 	IsProfilePrivate   bool   `json:"isProfilePrivate"`
 	Language           string `json:"language"`
+	Theme              string `json:"theme"`
 	AllowNotifications bool   `json:"allowNotifications"`
 }
 
 type settingsPatchBody struct {
 	IsProfilePrivate   *bool   `json:"isProfilePrivate"`
 	Language           *string `json:"language"`
+	Theme              *string `json:"theme"`
 	AllowNotifications *bool   `json:"allowNotifications"`
 }
 
@@ -284,6 +287,7 @@ func (h *Handler) profileJSON(ctx context.Context, card query.Card, includePriva
 func settingsJSON(s domain.Settings) settingsResponse {
 	return settingsResponse{
 		Language:           s.Language,
+		Theme:              s.Theme,
 		AllowNotifications: s.AllowNotifications,
 		IsProfilePrivate:   s.IsProfilePrivate,
 	}

@@ -146,7 +146,32 @@ type Settings struct {
 	IsProfilePrivate   bool
 	UserID             uuid.UUID
 	Language           string
+	Theme              string
 	AllowNotifications bool
+}
+
+// SettingsPatch holds validated settings changes; nil fields are left as stored.
+type SettingsPatch struct {
+	IsProfilePrivate   *bool
+	Language           *string
+	Theme              *string
+	AllowNotifications *bool
+}
+
+const (
+	ThemeSystem = "system"
+	ThemeDark   = "dark"
+	ThemeLight  = "light"
+)
+
+// SettingsTheme validates the UI theme; values must match user_settings_theme_check.
+func SettingsTheme(value string) (string, error) {
+	switch value {
+	case ThemeSystem, ThemeDark, ThemeLight:
+		return value, nil
+	default:
+		return "", contract.FieldError{Field: "theme"}
+	}
 }
 
 // cleanPhotoURL keeps only https Telegram profile links from signed initData.

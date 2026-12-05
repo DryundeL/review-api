@@ -180,6 +180,20 @@ func TestPrivacySettingsJSON(t *testing.T) {
 	}
 }
 
+func TestSettingsJSONTheme(t *testing.T) {
+	raw, err := json.Marshal(settingsJSON(domain.Settings{Language: "ru", Theme: domain.ThemeDark}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["theme"] != "dark" {
+		t.Fatalf("settings=%s", raw)
+	}
+}
+
 func TestPrivateProfileAccess(t *testing.T) {
 	owner := uuid.New()
 	for _, tc := range []struct {

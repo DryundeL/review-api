@@ -15,7 +15,7 @@ type UserRepository interface {
 	AllowNotificationsByUserID(ctx context.Context, userID uuid.UUID) (bool, error)
 	SetAllowNotifications(ctx context.Context, telegramID int64, allow bool) error
 	GetSettings(ctx context.Context, userID uuid.UUID) (domain.Settings, error)
-	UpdateSettings(ctx context.Context, userID uuid.UUID, language *string, allow *bool, private *bool) (domain.Settings, error)
+	UpdateSettings(ctx context.Context, userID uuid.UUID, patch domain.SettingsPatch) (domain.Settings, error)
 }
 
 type EmailRepository interface {

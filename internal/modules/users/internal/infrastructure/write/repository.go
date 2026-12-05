@@ -147,12 +147,12 @@ func (r *Repository) GetSettings(ctx context.Context, userID uuid.UUID) (domain.
 		return domain.Settings{}, contract.ErrNotFound
 	}
 	const query = `
-		SELECT user_id, language, allow_notifications, is_profile_private
+		SELECT user_id, language, allow_notifications, is_profile_private, theme
 		FROM user_settings
 		WHERE user_id = $1
 	`
 	var s domain.Settings
-	err := r.queryRow(ctx, query, userID).Scan(&s.UserID, &s.Language, &s.AllowNotifications, &s.IsProfilePrivate)
+	err := r.queryRow(ctx, query, userID).Scan(&s.UserID, &s.Language, &s.AllowNotifications, &s.IsProfilePrivate, &s.Theme)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Settings{}, contract.ErrNotFound
 	}
@@ -162,7 +162,7 @@ func (r *Repository) GetSettings(ctx context.Context, userID uuid.UUID) (domain.
 	return s, nil
 }
 
-func (r *Repository) UpdateSettings(ctx context.Context, userID uuid.UUID, language *string, allow *bool, private *bool) (domain.Settings, error) {
+func (r *Repository) UpdateSettings(ctx context.Context, userID uuid.UUID, patch domain.SettingsPatch) (domain.Settings, error) {
 	if r == nil || r.pool == nil || userID == uuid.Nil {
 		return domain.Settings{}, contract.ErrNotFound
 	}
@@ -172,13 +172,15 @@ func (r *Repository) UpdateSettings(ctx context.Context, userID uuid.UUID, langu
 		SET language = COALESCE($2, language),
 		    allow_notifications = COALESCE($3, allow_notifications),
 		    is_profile_private = COALESCE($4, is_profile_private),
+		    theme = COALESCE($5, theme),
 		    updated_at = NOW()
 		FROM target
 		WHERE user_id = target.id
-		RETURNING user_id, language, allow_notifications, is_profile_private
+		RETURNING user_id, language, allow_notifications, is_profile_private, theme
 	`
 	var s domain.Settings
-	err := r.queryRow(ctx, query, userID, language, allow, private).Scan(&s.UserID, &s.Language, &s.AllowNotifications, &s.IsProfilePrivate)
+	err := r.queryRow(ctx, query, userID, patch.Language, patch.AllowNotifications, patch.IsProfilePrivate, patch.Theme).
+		Scan(&s.UserID, &s.Language, &s.AllowNotifications, &s.IsProfilePrivate, &s.Theme)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Settings{}, contract.ErrNotFound
 	}

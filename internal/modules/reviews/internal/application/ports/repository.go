@@ -112,6 +112,8 @@ type ReviewWriter interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 	Get(ctx context.Context, id uuid.UUID) (domain.Review, error)
 	GetForUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error)
+	// GetForCounterUpdate locks the review for a writer that then bumps one of its counters.
+	GetForCounterUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error)
 	UpsertVote(ctx context.Context, reviewID, userID uuid.UUID, isLike bool) error
 	InsertView(ctx context.Context, reviewID, userID uuid.UUID) (inserted bool, err error)
 	// InsertGuestView records the first view of a guest visitor and bumps the counter.

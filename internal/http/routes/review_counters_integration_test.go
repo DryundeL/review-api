@@ -62,6 +62,8 @@ func TestReviewCountersIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	// Lets the view race below find this test's backends waiting on a lock.
+	cfg.ConnConfig.RuntimeParams["application_name"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -281,4 +283,70 @@ func TestReviewCountersIntegration(t *testing.T) {
 	}
 	// The same id in another type table is another work.
 	request("GET", "/media-objects/manga/"+movie.String(), "", "", 404)
+
+	// A view racing with unpublishing: the view waits for the unpublishing transaction and then
+	// sees the draft, so it is neither recorded nor counted.
+	raceMedia, racy := uuid.New(), uuid.New()
+	exec(`INSERT INTO movies(id,title,info) VALUES($1,'Race','{"releaseStatus":"completed"}')`, raceMedia)
+	exec(`INSERT INTO reviews(id,author_id,reviewable_type,reviewable_id,title,rating,status) VALUES($1,$2,'movie',$3,'Race',6,'published')`, racy, ids[2], raceMedia)
+	for _, viewer := range []struct{ token, visitor string }{{"1", ""}, {"", uuid.NewString()}} {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The same lock CreateReport takes before Unpublish.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM reviews WHERE id=$1 FOR UPDATE`, racy); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE reviews SET status='draft' WHERE id=$1`, racy); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan int, 1)
+		go func() {
+			req := httptest.NewRequest("PUT", "/v1/reviews/"+racy.String()+"/view", nil)
+			if viewer.token != "" {
+				req.Header.Set("Authorization", "Bearer "+viewer.token)
+			} else {
+				req.Header.Set("X-Visitor-Id", viewer.visitor)
+			}
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			done <- rec.Code
+		}()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting int
+			if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'`, schema).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			select {
+			case code := <-done:
+				_ = tx.Rollback(ctx)
+				t.Fatalf("view %+v did not wait for unpublishing: %d", viewer, code)
+			default:
+			}
+			if time.Now().After(deadline) {
+				_ = tx.Rollback(ctx)
+				t.Fatal("view never blocked")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if code := <-done; code != 404 {
+			t.Fatalf("view %+v of a review unpublished meanwhile: %d", viewer, code)
+		}
+		var views, rows int
+		if err := pool.QueryRow(ctx, `SELECT views_count, (SELECT COUNT(*) FROM review_views WHERE review_id=$1) + (SELECT COUNT(*) FROM review_guest_views WHERE review_id=$1) FROM reviews WHERE id=$1`, racy).Scan(&views, &rows); err != nil {
+			t.Fatal(err)
+		}
+		if views != 0 || rows != 0 {
+			t.Fatalf("view %+v counted on an unpublished review: views_count=%d rows=%d", viewer, views, rows)
+		}
+		exec(`UPDATE reviews SET status='published' WHERE id=$1`, racy)
+	}
 }

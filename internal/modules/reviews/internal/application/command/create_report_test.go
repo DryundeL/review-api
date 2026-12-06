@@ -58,6 +58,10 @@ func (r *reportFakeRepo) Delete(context.Context, uuid.UUID) error             { 
 func (r *reportFakeRepo) Get(context.Context, uuid.UUID) (domain.Review, error) {
 	return r.review, nil
 }
+func (r *reportFakeRepo) GetForCounterUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error) {
+	return r.GetForUpdate(ctx, id)
+}
+
 func (r *reportFakeRepo) GetForUpdate(context.Context, uuid.UUID) (domain.Review, error) {
 	if r.review.ID == uuid.Nil {
 		return domain.Review{}, contract.ErrNotFound

@@ -73,14 +73,24 @@ func (r *ReviewRepository) updateOne(ctx context.Context, query string, args ...
 }
 
 func (r *ReviewRepository) Get(ctx context.Context, id uuid.UUID) (domain.Review, error) {
-	return r.get(ctx, id, false)
+	return r.get(ctx, id, "")
 }
 
 func (r *ReviewRepository) GetForUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error) {
-	return r.get(ctx, id, true)
+	return r.get(ctx, id, ` FOR UPDATE`)
 }
 
-func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, forUpdate bool) (domain.Review, error) {
+// GetForCounterUpdate locks the review FOR NO KEY UPDATE: the status read here cannot change
+// until the transaction ends, and the counter UPDATE that follows needs no lock upgrade.
+func (r *ReviewRepository) GetForCounterUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error) {
+	if _, ok := transaction.TxFromContext(ctx); !ok {
+		return domain.Review{}, contract.ErrInvalid
+	}
+	return r.get(ctx, id, ` FOR NO KEY UPDATE`)
+}
+
+// get reads a review with an optional row lock clause (a constant, never input).
+func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, lock string) (domain.Review, error) {
 	if id == uuid.Nil {
 		return domain.Review{}, contract.ErrNotFound
 	}
@@ -90,9 +100,7 @@ func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, forUpdate bool
 		FROM reviews
 		WHERE id = $1
 	`
-	if forUpdate {
-		query += ` FOR UPDATE`
-	}
+	query += lock
 	var item domain.Review
 	err := r.queryRow(ctx, query, id).Scan(
 		&item.ID, &item.AuthorID, &item.MediaObject.Type, &item.MediaObject.ID, &item.Status, &item.Title, &item.Rating, &item.Body,

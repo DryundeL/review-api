@@ -21,15 +21,22 @@ type TypeChecker interface {
 	RequireActive(ctx context.Context, codes []string) error
 }
 
+// Ratings returns the published rating summary of a work (reviews module).
+type Ratings interface {
+	MediaRating(ctx context.Context, key contract.Key) (contract.Rating, error)
+}
+
 type Dependencies struct {
-	Pool  *pgxpool.Pool
-	Admin echo.MiddlewareFunc
-	Types TypeChecker
+	Pool    *pgxpool.Pool
+	Admin   echo.MiddlewareFunc
+	Types   TypeChecker
+	Ratings Ratings
 }
 
 type Module struct {
 	importBatch *command.ImportMediaObjectsHandler
 	get         *query.GetMediaObjectHandler
+	detail      *query.GetMediaObjectDetailHandler
 	search      *query.SearchMediaObjectsHandler
 	admin       echo.MiddlewareFunc
 }
@@ -37,6 +44,7 @@ type Module struct {
 func New(deps Dependencies) *Module {
 	reader := read.NewRepository(deps.Pool)
 	writer := write.NewRepository(deps.Pool)
+	get := query.NewGetMediaObjectHandler(reader)
 	return &Module{
 		importBatch: command.NewImportMediaObjectsHandler(
 			writer,
@@ -44,7 +52,8 @@ func New(deps Dependencies) *Module {
 			typeBridge{deps.Types},
 			outboxpub.New(outbox.NewStore(deps.Pool)),
 		),
-		get:    query.NewGetMediaObjectHandler(reader),
+		get:    get,
+		detail: query.NewGetMediaObjectDetailHandler(get, deps.Ratings),
 		search: query.NewSearchMediaObjectsHandler(reader),
 		admin:  deps.Admin,
 	}
@@ -74,5 +83,5 @@ func (m *Module) MediaObjectRef(ctx context.Context, key contract.Key) (contract
 }
 
 func (m *Module) RegisterHTTP(g *echo.Group) {
-	cataloghttp.Register(g, cataloghttp.NewHandler(m.importBatch, m.get, m.search), m.admin)
+	cataloghttp.Register(g, cataloghttp.NewHandler(m.importBatch, m.detail, m.search), m.admin)
 }

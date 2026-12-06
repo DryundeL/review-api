@@ -13,12 +13,14 @@ import (
 )
 
 func (r *ReviewRepository) CreateComment(ctx context.Context, item domain.Comment) error {
-	// The lock serializes creation with unpublishing and deleting the review.
+	// The lock serializes creation with unpublishing and deleting the review. It is taken
+	// in the mode the comments_count UPDATE below needs: a FOR SHARE lock upgraded later would
+	// deadlock two comments created on the same review at once.
 	if _, ok := transaction.TxFromContext(ctx); !ok {
 		return contract.ErrInvalid
 	}
 	var status string
-	err := r.queryRow(ctx, `SELECT status FROM reviews WHERE id=$1 FOR SHARE`, item.ReviewID).Scan(&status)
+	err := r.queryRow(ctx, `SELECT status FROM reviews WHERE id=$1 FOR NO KEY UPDATE`, item.ReviewID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return contract.ErrNotFound
 	}
@@ -38,7 +40,10 @@ func (r *ReviewRepository) CreateComment(ctx context.Context, item domain.Commen
 			return contract.ErrNotFound
 		}
 	}
-	return mapReviewWriteError(r.exec(ctx, `INSERT INTO review_comments(id,review_id,author_id,parent_id,body,created_at) VALUES($1,$2,$3,$4,$5,$6)`, item.ID, item.ReviewID, item.AuthorID, item.ParentID, item.Body, item.CreatedAt))
+	if err := r.exec(ctx, `INSERT INTO review_comments(id,review_id,author_id,parent_id,body,created_at) VALUES($1,$2,$3,$4,$5,$6)`, item.ID, item.ReviewID, item.AuthorID, item.ParentID, item.Body, item.CreatedAt); err != nil {
+		return mapReviewWriteError(err)
+	}
+	return mapReviewWriteError(r.exec(ctx, `UPDATE reviews SET comments_count = comments_count + 1 WHERE id=$1`, item.ReviewID))
 }
 
 // LockCommentForEdit locks a comment of a published review for update. The review is

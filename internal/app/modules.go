@@ -78,9 +78,10 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		ReportHideThreshold: cfg.App.ReportHideThreshold,
 	})
 	catalogMod := catalog.New(catalog.Dependencies{
-		Pool:  pool,
-		Admin: admin,
-		Types: reviewTypes{reviews: reviewsMod},
+		Pool:    pool,
+		Admin:   admin,
+		Types:   reviewTypes{reviews: reviewsMod},
+		Ratings: reviewRatings{reviews: reviewsMod},
 	})
 	socialMod := social.New(social.Dependencies{
 		Pool:  pool,
@@ -173,4 +174,16 @@ func (r reviewTypes) RequireActive(ctx context.Context, codes []string) error {
 		return catalogcontract.FieldError{Field: "type", Index: -1}
 	}
 	return err
+}
+
+type reviewRatings struct {
+	reviews *reviews.Module
+}
+
+func (r reviewRatings) MediaRating(ctx context.Context, key catalogcontract.Key) (catalogcontract.Rating, error) {
+	rating, err := r.reviews.MediaRating(ctx, key)
+	if err != nil {
+		return catalogcontract.Rating{}, err
+	}
+	return catalogcontract.Rating{Average: rating.Average, Count: rating.Count}, nil
 }

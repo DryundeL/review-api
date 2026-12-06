@@ -94,6 +94,7 @@ type reviewJSON struct {
 	LikesCount            int64 `json:"likesCount"`
 	DislikesCount         int64 `json:"dislikesCount"`
 	ViewsCount            int64 `json:"viewsCount"`
+	CommentsCount         int64 `json:"commentsCount"`
 	ViewerIsLike          *bool `json:"viewerIsLike,omitempty"`
 }
 
@@ -456,6 +457,7 @@ func reviewListItem(item ports.Review, locale i18n.Locale) reviewJSON {
 		LikesCount:    item.LikesCount,
 		DislikesCount: item.DislikesCount,
 		ViewsCount:    item.ViewsCount,
+		CommentsCount: item.CommentsCount,
 		ViewerIsLike:  item.ViewerIsLike,
 
 		HasUnpublishedChanges: item.HasUnpublishedChanges,
@@ -476,6 +478,7 @@ func reviewResponse(item ports.Review, locale i18n.Locale) reviewJSON {
 		LikesCount:    item.LikesCount,
 		DislikesCount: item.DislikesCount,
 		ViewsCount:    item.ViewsCount,
+		CommentsCount: item.CommentsCount,
 		ViewerIsLike:  item.ViewerIsLike,
 	}
 }

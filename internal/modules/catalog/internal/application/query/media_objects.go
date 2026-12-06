@@ -26,6 +26,31 @@ func (h *GetMediaObjectHandler) Handle(ctx context.Context, key contract.Key) (p
 	return h.repo.Get(ctx, key)
 }
 
+// GetMediaObjectDetailHandler adds the rating summary to a work for its detail page.
+type GetMediaObjectDetailHandler struct {
+	get     *GetMediaObjectHandler
+	ratings ports.Ratings
+}
+
+func NewGetMediaObjectDetailHandler(get *GetMediaObjectHandler, ratings ports.Ratings) *GetMediaObjectDetailHandler {
+	return &GetMediaObjectDetailHandler{get: get, ratings: ratings}
+}
+
+func (h *GetMediaObjectDetailHandler) Handle(ctx context.Context, key contract.Key) (ports.MediaObjectDetail, error) {
+	if h == nil || h.get == nil || h.ratings == nil {
+		return ports.MediaObjectDetail{}, contract.ErrInvalid
+	}
+	item, err := h.get.Handle(ctx, key)
+	if err != nil {
+		return ports.MediaObjectDetail{}, err
+	}
+	rating, err := h.ratings.MediaRating(ctx, contract.Key{Type: item.Type, ID: item.ID})
+	if err != nil {
+		return ports.MediaObjectDetail{}, err
+	}
+	return ports.MediaObjectDetail{MediaObject: item, Rating: rating}, nil
+}
+
 type SearchMediaObjectsHandler struct {
 	repo ports.Reader
 }

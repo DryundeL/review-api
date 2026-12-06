@@ -10,3 +10,9 @@ type MediaObjectRef struct {
 	OriginalTitle string
 	PosterURL     string // empty when the work has no poster
 }
+
+// Rating is the published rating summary of a work; Average is nil when Count is 0.
+type Rating struct {
+	Average *float64
+	Count   int64
+}

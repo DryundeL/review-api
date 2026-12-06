@@ -22,11 +22,11 @@ import (
 
 type Handler struct {
 	importBatch *command.ImportMediaObjectsHandler
-	get         *query.GetMediaObjectHandler
+	get         *query.GetMediaObjectDetailHandler
 	search      *query.SearchMediaObjectsHandler
 }
 
-func NewHandler(importBatch *command.ImportMediaObjectsHandler, get *query.GetMediaObjectHandler, search *query.SearchMediaObjectsHandler) *Handler {
+func NewHandler(importBatch *command.ImportMediaObjectsHandler, get *query.GetMediaObjectDetailHandler, search *query.SearchMediaObjectsHandler) *Handler {
 	return &Handler{importBatch: importBatch, get: get, search: search}
 }
 
@@ -56,7 +56,7 @@ func (h *Handler) Get(c echo.Context) error {
 	if err != nil {
 		return mapError(err)
 	}
-	return c.JSON(http.StatusOK, itemResponse(item, i18n.FromContext(ctx)))
+	return c.JSON(http.StatusOK, detailResponse(item, i18n.FromContext(ctx)))
 }
 
 func (h *Handler) Import(c echo.Context) error {
@@ -214,6 +214,13 @@ type itemJSON struct {
 	CreatedBy      *string     `json:"createdBy,omitempty"`
 }
 
+// detailJSON is a work on its detail page: averageRating is null when ratingsCount is 0.
+type detailJSON struct {
+	itemJSON
+	AverageRating *float64 `json:"averageRating"`
+	RatingsCount  int64    `json:"ratingsCount"`
+}
+
 type listResponse struct {
 	Items []itemJSON `json:"items"`
 }
@@ -247,6 +254,14 @@ func itemResponse(item ports.MediaObject, locale i18n.Locale) itemJSON {
 		out.CreatedBy = &s
 	}
 	return out
+}
+
+func detailResponse(item ports.MediaObjectDetail, locale i18n.Locale) detailJSON {
+	return detailJSON{
+		itemJSON:      itemResponse(item.MediaObject, locale),
+		AverageRating: item.Rating.Average,
+		RatingsCount:  item.Rating.Count,
+	}
 }
 
 func invalid(field string, index int) error {

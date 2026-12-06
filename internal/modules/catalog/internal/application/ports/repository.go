@@ -21,6 +21,17 @@ type MediaObject struct {
 	CreatedBy      *uuid.UUID
 }
 
+// MediaObjectDetail is a work with its rating summary (detail endpoint only).
+type MediaObjectDetail struct {
+	MediaObject
+	Rating contract.Rating
+}
+
+// Ratings aggregates review ratings of a work; owned by the reviews module.
+type Ratings interface {
+	MediaRating(ctx context.Context, key contract.Key) (contract.Rating, error)
+}
+
 type Writer interface {
 	Save(ctx context.Context, item domain.MediaObject) error
 }

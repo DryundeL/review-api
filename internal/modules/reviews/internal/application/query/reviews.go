@@ -34,6 +34,25 @@ func (h *GetReviewHandler) Handle(ctx context.Context, id, viewerID uuid.UUID) (
 	return item, nil
 }
 
+// MediaRatingHandler returns the average published rating of a work.
+type MediaRatingHandler struct {
+	repo ports.RatingReader
+}
+
+func NewMediaRatingHandler(repo ports.RatingReader) *MediaRatingHandler {
+	return &MediaRatingHandler{repo: repo}
+}
+
+func (h *MediaRatingHandler) Handle(ctx context.Context, media catalogcontract.Key) (contract.MediaRating, error) {
+	if h == nil || h.repo == nil {
+		return contract.MediaRating{}, contract.ErrInvalid
+	}
+	if err := domain.ValidateMedia(media); err != nil {
+		return contract.MediaRating{}, err
+	}
+	return h.repo.MediaRating(ctx, media)
+}
+
 type ListReviewsHandler struct {
 	repo ports.ReviewReader
 }

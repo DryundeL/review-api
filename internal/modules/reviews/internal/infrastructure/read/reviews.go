@@ -25,6 +25,10 @@ const mediaObjectSelectSQL = `mo.id, mo.title, COALESCE(mo.original_title, ''), 
 // catalogJoinSQL resolves the polymorphic reference through the catalog_items view.
 const catalogJoinSQL = `INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id`
 
+// commentsCountSQL is the denormalized counter; a draft (incl. one unpublished by reports
+// with comments kept) shows 0, since its comments are not readable.
+const commentsCountSQL = `(CASE WHEN r.status = 'published' THEN r.comments_count ELSE 0 END)::bigint AS comments_count`
+
 const unpublishedChangesSQL = `(r.published_revision IS NOT NULL AND r.published_revision <> r.revision) AS has_unpublished_changes`
 
 // ReviewRepository reads reviews with counters (no aggregate hydration).
@@ -52,7 +56,7 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 			` + mediaObjectSelectSQL + `, r.title, r.rating, r.status, r.body,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
-			r.views_count,
+			r.views_count, ` + commentsCountSQL + `,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
 		` + catalogJoinSQL + `
@@ -111,7 +115,7 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontrac
 			`+spoilersExistSQL+`, (FALSE) AS has_unpublished_changes,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
-			r.views_count,
+			r.views_count, `+commentsCountSQL+`,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
 		`+catalogJoinSQL+`
@@ -121,6 +125,23 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontrac
 		ORDER BY `+order+`
 		LIMIT $3
 	`, media.ID, viewerID, limit, media.Type)
+}
+
+// MediaRating averages published ratings of a work; served by the (reviewable_type, reviewable_id) index.
+func (r *ReviewRepository) MediaRating(ctx context.Context, media catalogcontract.Key) (contract.MediaRating, error) {
+	if r == nil || r.pool == nil {
+		return contract.MediaRating{}, contract.ErrInvalid
+	}
+	const query = `
+		SELECT ROUND(AVG(r.rating)::numeric, 1)::float8, COUNT(r.rating)
+		FROM reviews r
+		WHERE r.reviewable_type = $1 AND r.reviewable_id = $2 AND r.status = 'published'
+	`
+	var out contract.MediaRating
+	if err := r.pool.QueryRow(ctx, query, media.Type, media.ID).Scan(&out.Average, &out.Count); err != nil {
+		return contract.MediaRating{}, fmt.Errorf("media rating: %w", err)
+	}
+	return out, nil
 }
 
 func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID uuid.UUID, publishedOnly bool, limit int) ([]ports.Review, error) {
@@ -142,7 +163,7 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 			`+mediaObjectSelectSQL+`, `+content+`,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
-			r.views_count,
+			r.views_count, `+commentsCountSQL+`,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
 		`+catalogJoinSQL+`
@@ -190,7 +211,7 @@ func scanReview(row pgx.Row) (ports.Review, error) {
 		&item.Author.AvatarFrame, &item.Author.Backdrop,
 		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Title, &item.Rating, &item.Status, &item.Body,
-		&item.LikesCount, &item.DislikesCount, &item.ViewsCount,
+		&item.LikesCount, &item.DislikesCount, &item.ViewsCount, &item.CommentsCount,
 		&item.ViewerIsLike,
 	)
 	if err != nil {
@@ -212,7 +233,7 @@ func scanListReview(row pgx.Row) (ports.Review, error) {
 		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Title, &item.Rating, &item.Status,
 		&item.HasSpoilers, &item.HasUnpublishedChanges,
-		&item.LikesCount, &item.DislikesCount, &item.ViewsCount,
+		&item.LikesCount, &item.DislikesCount, &item.ViewsCount, &item.CommentsCount,
 		&item.ViewerIsLike,
 	)
 	if err != nil {

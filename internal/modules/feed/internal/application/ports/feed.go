@@ -72,6 +72,7 @@ type Item struct {
 	LikesCount    int64
 	DislikesCount int64
 	ViewsCount    int64
+	CommentsCount int64 // reviews only
 	ViewerIsLike  *bool
 	CreatedAt     time.Time
 	List          ListRef

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	catalogcontract "review-api/internal/modules/catalog/contract"
+	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/domain"
 )
 
@@ -64,6 +65,7 @@ type Review struct {
 	LikesCount            int64
 	DislikesCount         int64
 	ViewsCount            int64
+	CommentsCount         int64
 	ViewerIsLike          *bool
 }
 
@@ -126,6 +128,11 @@ type ReviewReader interface {
 	ListByAuthor(ctx context.Context, authorID, viewerID uuid.UUID, publishedOnly bool, limit int) ([]Review, error)
 	Editor(ctx context.Context, id, authorID uuid.UUID) (EditorReview, error)
 	EditorByMedia(ctx context.Context, authorID uuid.UUID, media catalogcontract.Key) (EditorReview, error)
+}
+
+// RatingReader aggregates published ratings of a work.
+type RatingReader interface {
+	MediaRating(ctx context.Context, media catalogcontract.Key) (contract.MediaRating, error)
 }
 
 type Publisher interface {

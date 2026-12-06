@@ -34,6 +34,16 @@ type memTypes struct{}
 
 func (memTypes) RequireActive(context.Context, []string) error { return nil }
 
+type memRatings contract.Rating
+
+func (r memRatings) MediaRating(context.Context, contract.Key) (contract.Rating, error) {
+	return contract.Rating(r), nil
+}
+
+func detail(repo ports.Reader, rating contract.Rating) *query.GetMediaObjectDetailHandler {
+	return query.NewGetMediaObjectDetailHandler(query.NewGetMediaObjectHandler(repo), memRatings(rating))
+}
+
 type memPublisher struct{}
 
 func (memPublisher) Publish(context.Context, string, string, any) error { return nil }
@@ -42,7 +52,7 @@ func TestImportRequiresAdminAndRejectsBadPoster(t *testing.T) {
 	t.Parallel()
 	h := NewHandler(
 		command.NewImportMediaObjectsHandler(memWriter{}, memTx{}, memTypes{}, memPublisher{}),
-		query.NewGetMediaObjectHandler(missingItems{}),
+		detail(missingItems{}, contract.Rating{}),
 		query.NewSearchMediaObjectsHandler(missingItems{}),
 	)
 	e := echo.New()
@@ -88,7 +98,7 @@ func TestImportCSV(t *testing.T) {
 	t.Parallel()
 	h := NewHandler(
 		command.NewImportMediaObjectsHandler(memWriter{}, memTx{}, memTypes{}, memPublisher{}),
-		query.NewGetMediaObjectHandler(missingItems{}),
+		detail(missingItems{}, contract.Rating{}),
 		query.NewSearchMediaObjectsHandler(missingItems{}),
 	)
 	e := echo.New()
@@ -189,7 +199,7 @@ func TestGetByTypeAndID(t *testing.T) {
 	item := ports.MediaObject{ID: uuid.New(), Type: "movie", Title: "Матрица", OriginalTitle: "The Matrix"}
 	noOriginal := ports.MediaObject{ID: uuid.New(), Type: "manga", Title: "Берсерк"}
 	repo := multiItems{item.ID: item, noOriginal.ID: noOriginal}
-	h := NewHandler(nil, query.NewGetMediaObjectHandler(repo), nil)
+	h := NewHandler(nil, detail(repo, contract.Rating{}), nil)
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
 	Register(e.Group("/v1"), h, nil)
@@ -219,6 +229,33 @@ func TestGetByTypeAndID(t *testing.T) {
 	} {
 		if rec, _ := do(path, i18n.RU); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s: status %d", path, rec.Code)
+		}
+	}
+}
+
+func TestGetIncludesRating(t *testing.T) {
+	t.Parallel()
+	item := ports.MediaObject{ID: uuid.New(), Type: "movie", Title: "Матрица"}
+	avg := 7.7
+	for _, tc := range []struct {
+		rating contract.Rating
+		want   []string
+	}{
+		{contract.Rating{}, []string{`"averageRating":null`, `"ratingsCount":0`}},
+		{contract.Rating{Average: &avg, Count: 3}, []string{`"averageRating":7.7`, `"ratingsCount":3`}},
+	} {
+		e := echo.New()
+		e.HTTPErrorHandler = httpserver.ErrorHandler
+		Register(e.Group("/v1"), NewHandler(nil, detail(multiItems{item.ID: item}, tc.rating), nil), nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/media-objects/movie/"+item.ID.String(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d", rec.Code)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(rec.Body.String(), w) {
+				t.Fatalf("want %s in %s", w, rec.Body.String())
+			}
 		}
 	}
 }

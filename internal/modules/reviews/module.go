@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/redis/go-redis/v9"
 
+	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/command"
 	"review-api/internal/modules/reviews/internal/application/query"
@@ -49,6 +50,7 @@ type Module struct {
 	deleteReview  *command.DeleteReviewHandler
 	getReview     *query.GetReviewHandler
 	listReviews   *query.ListReviewsHandler
+	mediaRating   *query.MediaRatingHandler
 	voteReview    *command.VoteReviewHandler
 	viewReview    *command.ViewReviewHandler
 	listReasons   *query.ListReasonsHandler
@@ -86,6 +88,7 @@ func New(deps Dependencies) *Module {
 		deleteReview:  command.NewDeleteReviewHandler(reviewWriter),
 		getReview:     query.NewGetReviewHandler(reviewReader),
 		listReviews:   query.NewListReviewsHandler(reviewReader),
+		mediaRating:   query.NewMediaRatingHandler(reviewReader),
 		voteReview:    command.NewVoteReviewHandler(reviewWriter, tx, pub),
 		viewReview:    command.NewViewReviewHandler(reviewWriter, tx, pub),
 		listReasons:   query.NewListReasonsHandler(typeReader),
@@ -119,6 +122,14 @@ func (m *Module) RequireActiveReportReason(ctx context.Context, code string) err
 		return contract.FieldError{Field: "reasonCode"}
 	}
 	return nil
+}
+
+// MediaRating returns the average published rating of a work (catalog detail).
+func (m *Module) MediaRating(ctx context.Context, media catalogcontract.Key) (contract.MediaRating, error) {
+	if m == nil || m.mediaRating == nil {
+		return contract.MediaRating{}, contract.ErrInvalid
+	}
+	return m.mediaRating.Handle(ctx, media)
 }
 
 // PublishedReviewRef returns author/title for a published review (notification consumers).

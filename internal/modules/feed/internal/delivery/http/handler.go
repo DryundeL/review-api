@@ -31,7 +31,7 @@ func NewHandler(list *query.ListFeedHandler, users UserResolver) *Handler {
 	return &Handler{list: list, users: users}
 }
 
-// feedItemJSON: kind "review" carries mediaObject, rating, hasSpoilers and commentsCount; kind "list" carries list.
+// feedItemJSON: kind "review" carries mediaObject, rating and hasSpoilers; kind "list" carries list.
 type feedItemJSON struct {
 	Kind          string           `json:"kind"`
 	ID            string           `json:"id"`
@@ -45,7 +45,7 @@ type feedItemJSON struct {
 	LikesCount    int64            `json:"likesCount"`
 	DislikesCount int64            `json:"dislikesCount"`
 	ViewsCount    int64            `json:"viewsCount"`
-	CommentsCount *int64           `json:"commentsCount,omitempty"` // kind "review" only
+	CommentsCount int64            `json:"commentsCount"`
 	ViewerIsLike  *bool            `json:"viewerIsLike,omitempty"`
 }
 
@@ -156,6 +156,7 @@ func itemJSON(locale i18n.Locale, item ports.Item) feedItemJSON {
 		LikesCount:    item.LikesCount,
 		DislikesCount: item.DislikesCount,
 		ViewsCount:    item.ViewsCount,
+		CommentsCount: item.CommentsCount,
 		ViewerIsLike:  item.ViewerIsLike,
 	}
 	if item.Kind == ports.ItemList {
@@ -166,8 +167,6 @@ func itemJSON(locale i18n.Locale, item ports.Item) feedItemJSON {
 	} else {
 		rating := item.Rating
 		out.Rating = &rating
-		comments := item.CommentsCount
-		out.CommentsCount = &comments
 	}
 	return out
 }

@@ -71,17 +71,18 @@ type mediaRefJSON struct {
 }
 
 type reviewHitJSON struct {
-	ID          string       `json:"id"`
-	Title       string       `json:"title"`
-	AuthorID    string       `json:"authorId"`
-	Username    string       `json:"username"`
-	PhotoURL    string       `json:"photoUrl,omitempty"`
-	AvatarFrame string       `json:"avatarFrame,omitempty"`
-	Backdrop    string       `json:"backdrop,omitempty"`
-	MediaObject mediaRefJSON `json:"mediaObject"`
-	Rating      int16        `json:"rating"`
-	LikesCount  int64        `json:"likesCount"`
-	ViewsCount  int64        `json:"viewsCount"`
+	ID            string       `json:"id"`
+	Title         string       `json:"title"`
+	AuthorID      string       `json:"authorId"`
+	Username      string       `json:"username"`
+	PhotoURL      string       `json:"photoUrl,omitempty"`
+	AvatarFrame   string       `json:"avatarFrame,omitempty"`
+	Backdrop      string       `json:"backdrop,omitempty"`
+	MediaObject   mediaRefJSON `json:"mediaObject"`
+	Rating        int16        `json:"rating"`
+	LikesCount    int64        `json:"likesCount"`
+	ViewsCount    int64        `json:"viewsCount"`
+	CommentsCount int64        `json:"commentsCount"`
 }
 
 type mediaHitJSON struct {
@@ -162,6 +163,7 @@ func (h *Handler) Search(c echo.Context) error {
 			PhotoURL: r.PhotoURL, AvatarFrame: r.AvatarFrame, Backdrop: r.Backdrop,
 			MediaObject: mediaRefToJSON(locale, r.MediaObject),
 			Rating:      r.Rating, LikesCount: r.LikesCount, ViewsCount: r.ViewsCount,
+			CommentsCount: r.CommentsCount,
 		})
 	}
 	media := make([]mediaHitJSON, 0, len(result.Media))

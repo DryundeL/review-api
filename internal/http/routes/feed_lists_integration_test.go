@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ type feedPage struct {
 		LikesCount    int64  `json:"likesCount"`
 		DislikesCount int64  `json:"dislikesCount"`
 		ViewsCount    int64  `json:"viewsCount"`
+		CommentsCount *int64 `json:"commentsCount"`
 		ViewerIsLike  *bool  `json:"viewerIsLike"`
 		MediaObject   *struct {
 			ID string `json:"id"`
@@ -255,6 +257,53 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	}
 	check("GET", resPath+"/comments?limit=0x", "", "", 422)
 
+	// commentsCount: root and reply are counted; concurrent comments neither deadlock nor get lost.
+	var wg sync.WaitGroup
+	failures := make(chan string, 6)
+	for range 6 {
+		wg.Go(func() {
+			req := httptest.NewRequest("POST", "/v1"+resPath+"/comments", strings.NewReader(`{"body":"Параллельно"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer carol")
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			if rec.Code != 201 {
+				failures <- rec.Body.String()
+			}
+		})
+	}
+	wg.Wait()
+	close(failures)
+	for msg := range failures {
+		t.Fatalf("concurrent list comment: %s", msg)
+	}
+	const resultComments = 8
+	var counted struct {
+		CommentsCount *int64 `json:"commentsCount"`
+	}
+	decode(check("GET", resPath, "", "", 200), &counted)
+	if counted.CommentsCount == nil || *counted.CommentsCount != resultComments {
+		t.Fatalf("result commentsCount = %v", counted.CommentsCount)
+	}
+	type cardsPage struct {
+		Items []struct {
+			ID            string `json:"id"`
+			CommentsCount *int64 `json:"commentsCount"`
+		} `json:"items"`
+	}
+	for _, path := range []string{"/list-results", "/profiles/" + bob.String() + "/list-results"} {
+		var cards cardsPage
+		decode(check("GET", path, "", "", 200), &cards)
+		if len(cards.Items) != 1 || cards.Items[0].ID != res.ID || cards.Items[0].CommentsCount == nil || *cards.Items[0].CommentsCount != resultComments {
+			t.Fatalf("%s: %s", path, check("GET", path, "", "", 200).Body.String())
+		}
+	}
+	var templates cardsPage
+	decode(check("GET", "/list-templates", "", "", 200), &templates)
+	if len(templates.Items) != 1 || templates.Items[0].CommentsCount != nil {
+		t.Fatalf("template card has commentsCount: %+v", templates)
+	}
+
 	// Editing: only the author, the same text keeps the mark, editedAt is listed.
 	var edited struct {
 		ID       string  `json:"id"`
@@ -295,10 +344,11 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	if list.ID != res.ID || list.Rating != nil || list.MediaObject != nil || list.List == nil ||
 		list.List.Format != "ranked" || list.List.TypeCode != "manga" || list.List.TemplateTitle != "Сэйнэн" ||
 		list.List.CoverURL != "https://cdn.example/b.jpg" || list.LikesCount != 1 || list.ViewsCount != 3 ||
-		list.ViewerIsLike == nil || !*list.ViewerIsLike {
+		list.ViewerIsLike == nil || !*list.ViewerIsLike || list.CommentsCount == nil || *list.CommentsCount != resultComments {
 		t.Fatalf("list item = %+v", list)
 	}
-	if rev.ID != review.String() || rev.Rating == nil || *rev.Rating != 8 || rev.MediaObject == nil || rev.List != nil {
+	if rev.ID != review.String() || rev.Rating == nil || *rev.Rating != 8 || rev.MediaObject == nil || rev.List != nil ||
+		rev.CommentsCount == nil || *rev.CommentsCount != 0 {
 		t.Fatalf("review item = %+v", rev)
 	}
 
@@ -352,4 +402,19 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 		t.Fatalf("unlisted in the feed: %+v", p)
 	}
 	check("PUT", resPath+"/vote", "alice", `{"isLike":false}`, 204)
+
+	// A moderated result keeps the counter but shows 0 to its author: its comments are not readable.
+	exec(`UPDATE list_results SET moderation_hidden_at = NOW() WHERE id = $1`, res.ID)
+	var mine cardsPage
+	decode(check("GET", "/profile/list-results", "bob", "", 200), &mine)
+	if len(mine.Items) != 1 || mine.Items[0].CommentsCount == nil || *mine.Items[0].CommentsCount != 0 {
+		t.Fatalf("moderated card: %+v", mine)
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `SELECT comments_count FROM list_results WHERE id = $1`, res.ID).Scan(&stored); err != nil || stored != resultComments {
+		t.Fatalf("stored comments_count = %d %v", stored, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE list_results SET comments_count = -1 WHERE id = $1`, res.ID); err == nil {
+		t.Fatal("negative comments_count accepted")
+	}
 }

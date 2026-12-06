@@ -92,6 +92,7 @@ type resultJSON struct {
 	LikesCount       int64              `json:"likesCount"`
 	DislikesCount    int64              `json:"dislikesCount"`
 	ViewsCount       int64              `json:"viewsCount"`
+	CommentsCount    int64              `json:"commentsCount"`
 	// ViewerIsLike: true like, false dislike, absent for no vote or a guest.
 	ViewerIsLike *bool `json:"viewerIsLike,omitempty"`
 	ownerJSON
@@ -106,6 +107,7 @@ type cardJSON struct {
 	Author           authorJSON `json:"author"`
 	FirstPublishedAt *string    `json:"firstPublishedAt,omitempty"`
 	TemplateTitle    string     `json:"templateTitle,omitempty"` // results only
+	CommentsCount    *int64     `json:"commentsCount,omitempty"` // results only
 	ownerJSON
 }
 
@@ -222,7 +224,8 @@ func resultResponse(v ports.ResultView, isOwner bool) resultJSON {
 		Tiers:        tiersJSON(v.Snapshot.Tiers), Items: itemsJSON(v.Snapshot.Items, false),
 		Entries:    entriesJSON(r.Entries),
 		LikesCount: v.LikesCount, DislikesCount: v.DislikesCount, ViewsCount: v.ViewsCount,
-		ViewerIsLike: v.ViewerIsLike,
+		CommentsCount: v.CommentsCount,
+		ViewerIsLike:  v.ViewerIsLike,
 	}
 	if v.TemplateAuthor.ID != uuid.Nil {
 		j.Template.Author = new(authorOf(v.TemplateAuthor))
@@ -250,6 +253,7 @@ func pageResponse(p query.ListPage, mine bool) pageJSON {
 		j := cardJSON{
 			ID: c.ID.String(), Title: c.Title, TypeCode: c.TypeCode, Format: string(c.Format), CoverURL: c.CoverURL,
 			Author: authorOf(c.Author), FirstPublishedAt: timePtrJSON(c.FirstPublishedAt), TemplateTitle: c.TemplateTitle,
+			CommentsCount: c.CommentsCount,
 		}
 		if mine {
 			j.ownerJSON = owner(c.Status, c.Visibility, 0, c.Moderated, time.Time{}, c.UpdatedAt)

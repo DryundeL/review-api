@@ -34,7 +34,7 @@ var (
 				t.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 				COALESCE((SELECT i.image_url FROM list_template_items i
 					WHERE i.template_id = t.id ORDER BY i.position LIMIT 1), ''),
-				'00000000-0000-0000-0000-000000000000'::uuid, ''
+				'00000000-0000-0000-0000-000000000000'::uuid, '', NULL::bigint
 			FROM list_templates t
 			JOIN users u ON u.id = t.author_id`,
 		alias:     "t",
@@ -54,7 +54,7 @@ var (
 					LEFT JOIN list_template_version_tiers vt ON vt.version_id = e.version_id AND vt.tier_id = e.tier_id
 					WHERE e.result_id = r.id
 					ORDER BY vt.position NULLS FIRST, e.position LIMIT 1), ''),
-				r.template_id, v.title
+				r.template_id, v.title, ` + openResultCommentsSQL + `
 			FROM list_results r
 			JOIN list_template_versions v ON v.id = r.version_id
 			JOIN list_templates t ON t.id = r.template_id
@@ -90,7 +90,7 @@ func (r *Repository) list(ctx context.Context, spec listSpec, q ports.ListQuery)
 		var c ports.ListCard
 		err := row.Scan(&c.ID, &c.Title, &c.TypeCode, &c.Format, &c.Status, &c.Visibility, &c.Moderated,
 			&c.FirstPublishedAt, &c.UpdatedAt, &c.Author.ID, &c.Author.Username, &c.Author.PhotoURL,
-			&c.CoverURL, &c.TemplateID, &c.TemplateTitle)
+			&c.CoverURL, &c.TemplateID, &c.TemplateTitle, &c.CommentsCount)
 		return c, err
 	})
 	if err != nil {

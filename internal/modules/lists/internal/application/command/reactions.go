@@ -99,7 +99,9 @@ func (h *ReactionHandler) Comment(ctx context.Context, resultID, authorID uuid.U
 	}
 	var out ports.Comment
 	err = h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		if _, err := h.repo.LockOpenResult(txCtx, resultID, false); err != nil {
+		// Exclusive: InsertComment bumps comments_count, and a shared lock upgraded by that UPDATE
+		// would deadlock two comments created on the same result at once.
+		if _, err := h.repo.LockOpenResult(txCtx, resultID, true); err != nil {
 			return err
 		}
 		if c.ParentID != nil {

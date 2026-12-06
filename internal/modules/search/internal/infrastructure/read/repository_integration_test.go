@@ -65,8 +65,8 @@ func TestSearchRepositoryWithNullOriginalTitle(t *testing.T) {
 	exec(`INSERT INTO users (id, telegram_id, first_name) VALUES ($1, 424242, 'U')`, user)
 	exec(`INSERT INTO manga (id, title, info) VALUES ($1, 'Berserk', '{"releaseStatus":"completed"}')`, plain)
 	exec(`INSERT INTO movies (id, title, original_title, info) VALUES ($1, 'Berserk Film', 'Berserk Movie', '{"releaseStatus":"completed"}')`, withOrig)
-	exec(`INSERT INTO reviews (id, author_id, reviewable_type, reviewable_id, title, rating, status)
-		VALUES ($1, $3, 'manga', $4, 'Berserk review', 8, 'published'), ($2, $3, 'movie', $5, 'Other', 7, 'published')`,
+	exec(`INSERT INTO reviews (id, author_id, reviewable_type, reviewable_id, title, rating, status, comments_count)
+		VALUES ($1, $3, 'manga', $4, 'Berserk review', 8, 'published', 4), ($2, $3, 'movie', $5, 'Other', 7, 'published', 0)`,
 		uuid.New(), uuid.New(), user, plain, withOrig)
 
 	repo := searchread.NewRepository(pool)
@@ -85,7 +85,7 @@ func TestSearchRepositoryWithNullOriginalTitle(t *testing.T) {
 	}
 
 	reviews, err := repo.SearchReviews(ctx, "Berserk", 10)
-	if err != nil || len(reviews) != 1 || reviews[0].MediaObject.ID != plain || reviews[0].MediaObject.OriginalTitle != "" || reviews[0].MediaObject.Type != "manga" {
+	if err != nil || len(reviews) != 1 || reviews[0].MediaObject.ID != plain || reviews[0].MediaObject.OriginalTitle != "" || reviews[0].MediaObject.Type != "manga" || reviews[0].CommentsCount != 4 {
 		t.Fatalf("SearchReviews: %v %+v", err, reviews)
 	}
 

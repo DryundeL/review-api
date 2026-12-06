@@ -133,12 +133,16 @@ func (r *Repository) CommentExists(ctx context.Context, resultID, commentID uuid
 	return exists, nil
 }
 
+// InsertComment relies on the exclusive lock of LockOpenResult for the comments_count update.
 func (r *Repository) InsertComment(ctx context.Context, c domain.Comment) error {
 	if _, err := r.exec(ctx, `
 		INSERT INTO list_result_comments (id, result_id, author_id, parent_id, body, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		c.ID, c.ResultID, c.AuthorID, c.ParentID, c.Body, c.CreatedAt); err != nil {
 		return mapReactionError(err)
+	}
+	if _, err := r.exec(ctx, `UPDATE list_results SET comments_count = comments_count + 1 WHERE id = $1`, c.ResultID); err != nil {
+		return fmt.Errorf("update list result comments: %w", err)
 	}
 	return nil
 }

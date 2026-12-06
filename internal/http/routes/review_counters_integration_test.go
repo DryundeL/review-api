@@ -284,17 +284,33 @@ func TestReviewCountersIntegration(t *testing.T) {
 	// The same id in another type table is another work.
 	request("GET", "/media-objects/manga/"+movie.String(), "", "", 404)
 
-	// A view racing with unpublishing: the view waits for the unpublishing transaction and then
-	// sees the draft, so it is neither recorded nor counted.
+	// Writers racing with unpublishing wait for it and then see the draft: nothing is recorded.
 	raceMedia, racy := uuid.New(), uuid.New()
 	exec(`INSERT INTO movies(id,title,info) VALUES($1,'Race','{"releaseStatus":"completed"}')`, raceMedia)
 	exec(`INSERT INTO reviews(id,author_id,reviewable_type,reviewable_id,title,rating,status) VALUES($1,$2,'movie',$3,'Race',6,'published')`, racy, ids[2], raceMedia)
-	for _, viewer := range []struct{ token, visitor string }{{"1", ""}, {"", uuid.NewString()}} {
+	racyPath := "/v1/reviews/" + racy.String()
+	send := func(method, path, token, visitor, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if visitor != "" {
+			req.Header.Set("X-Visitor-Id", visitor)
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	// whileUnpublishing runs write while a transaction holding the lock CreateReport takes unpublishes
+	// the review, commits once write blocks on it, republishes and returns write's status.
+	whileUnpublishing := func(name string, write func() int) int {
+		t.Helper()
 		tx, err := pool.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The same lock CreateReport takes before Unpublish.
+		defer func() { _ = tx.Rollback(context.Background()) }()
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM reviews WHERE id=$1 FOR UPDATE`, racy); err != nil {
 			t.Fatal(err)
 		}
@@ -302,17 +318,7 @@ func TestReviewCountersIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		done := make(chan int, 1)
-		go func() {
-			req := httptest.NewRequest("PUT", "/v1/reviews/"+racy.String()+"/view", nil)
-			if viewer.token != "" {
-				req.Header.Set("Authorization", "Bearer "+viewer.token)
-			} else {
-				req.Header.Set("X-Visitor-Id", viewer.visitor)
-			}
-			rec := httptest.NewRecorder()
-			e.ServeHTTP(rec, req)
-			done <- rec.Code
-		}()
+		go func() { done <- write() }()
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			var waiting int
@@ -324,29 +330,58 @@ func TestReviewCountersIntegration(t *testing.T) {
 			}
 			select {
 			case code := <-done:
-				_ = tx.Rollback(ctx)
-				t.Fatalf("view %+v did not wait for unpublishing: %d", viewer, code)
+				t.Fatalf("%s did not wait for unpublishing: %d", name, code)
 			default:
 			}
 			if time.Now().After(deadline) {
-				_ = tx.Rollback(ctx)
-				t.Fatal("view never blocked")
+				t.Fatalf("%s never blocked", name)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if code := <-done; code != 404 {
-			t.Fatalf("view %+v of a review unpublished meanwhile: %d", viewer, code)
-		}
-		var views, rows int
-		if err := pool.QueryRow(ctx, `SELECT views_count, (SELECT COUNT(*) FROM review_views WHERE review_id=$1) + (SELECT COUNT(*) FROM review_guest_views WHERE review_id=$1) FROM reviews WHERE id=$1`, racy).Scan(&views, &rows); err != nil {
+		code := <-done
+		exec(`UPDATE reviews SET status='published' WHERE id=$1`, racy)
+		return code
+	}
+	racyState := func() (views, viewRows, likes, voteRows int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT views_count,
+				(SELECT COUNT(*) FROM review_views WHERE review_id=$1) + (SELECT COUNT(*) FROM review_guest_views WHERE review_id=$1),
+				likes_count, (SELECT COUNT(*) FROM review_votes WHERE review_id=$1)
+			FROM reviews WHERE id=$1`, racy).Scan(&views, &viewRows, &likes, &voteRows); err != nil {
 			t.Fatal(err)
 		}
-		if views != 0 || rows != 0 {
-			t.Fatalf("view %+v counted on an unpublished review: views_count=%d rows=%d", viewer, views, rows)
+		return
+	}
+	for name, write := range map[string]func() int{
+		"user view":  func() int { return send("PUT", racyPath+"/view", "1", "", "") },
+		"guest view": func() int { return send("PUT", racyPath+"/view", "", uuid.NewString(), "") },
+		"like":       func() int { return send("PUT", racyPath+"/vote", "1", "", `{"isLike":true}`) },
+	} {
+		if code := whileUnpublishing(name, write); code != 404 {
+			t.Fatalf("%s of a review unpublished meanwhile: %d", name, code)
 		}
-		exec(`UPDATE reviews SET status='published' WHERE id=$1`, racy)
+		if views, viewRows, likes, voteRows := racyState(); views+viewRows+likes+voteRows != 0 {
+			t.Fatalf("%s recorded on an unpublished review: views=%d/%d likes=%d/%d", name, views, viewRows, likes, voteRows)
+		}
+	}
+
+	// The same user liking twice at once is counted once.
+	var votes sync.WaitGroup
+	voteCodes := make(chan int, 6)
+	for range 6 {
+		votes.Go(func() { voteCodes <- send("PUT", racyPath+"/vote", "2", "", `{"isLike":true}`) })
+	}
+	votes.Wait()
+	close(voteCodes)
+	for code := range voteCodes {
+		if code != 204 {
+			t.Fatalf("concurrent like: %d", code)
+		}
+	}
+	if _, _, likes, voteRows := racyState(); likes != 1 || voteRows != 1 {
+		t.Fatalf("one user's concurrent likes: likes_count=%d votes=%d", likes, voteRows)
 	}
 }

@@ -126,6 +126,7 @@ func (r *ReviewRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// UpsertVote relies on the caller holding the GetForCounterUpdate lock on the review.
 func (r *ReviewRepository) UpsertVote(ctx context.Context, reviewID, userID uuid.UUID, isLike bool) error {
 	var prevLike bool
 	err := r.queryRow(ctx, `

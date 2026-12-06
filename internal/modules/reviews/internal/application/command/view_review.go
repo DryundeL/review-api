@@ -30,7 +30,8 @@ func (h *ViewReviewHandler) Handle(ctx context.Context, reviewID, userID uuid.UU
 		return contract.ErrInvalid
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		item, err := h.repo.Get(txCtx, reviewID)
+		// Locked: an unpublished review is neither viewed nor counted, even if unpublishing races.
+		item, err := h.repo.GetForCounterUpdate(txCtx, reviewID)
 		if err != nil {
 			return err
 		}
@@ -69,7 +70,8 @@ func (h *ViewReviewHandler) HandleGuest(ctx context.Context, reviewID, visitorID
 		return contract.ErrInvalid
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		item, err := h.repo.Get(txCtx, reviewID)
+		// Locked: an unpublished review is neither viewed nor counted, even if unpublishing races.
+		item, err := h.repo.GetForCounterUpdate(txCtx, reviewID)
 		if err != nil {
 			return err
 		}

@@ -62,6 +62,8 @@ func TestReviewCountersIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	// Lets the view race below find this test's backends waiting on a lock.
+	cfg.ConnConfig.RuntimeParams["application_name"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -281,4 +283,105 @@ func TestReviewCountersIntegration(t *testing.T) {
 	}
 	// The same id in another type table is another work.
 	request("GET", "/media-objects/manga/"+movie.String(), "", "", 404)
+
+	// Writers racing with unpublishing wait for it and then see the draft: nothing is recorded.
+	raceMedia, racy := uuid.New(), uuid.New()
+	exec(`INSERT INTO movies(id,title,info) VALUES($1,'Race','{"releaseStatus":"completed"}')`, raceMedia)
+	exec(`INSERT INTO reviews(id,author_id,reviewable_type,reviewable_id,title,rating,status) VALUES($1,$2,'movie',$3,'Race',6,'published')`, racy, ids[2], raceMedia)
+	racyPath := "/v1/reviews/" + racy.String()
+	send := func(method, path, token, visitor, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if visitor != "" {
+			req.Header.Set("X-Visitor-Id", visitor)
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	// whileUnpublishing runs write while a transaction holding the lock CreateReport takes unpublishes
+	// the review, commits once write blocks on it, republishes and returns write's status.
+	whileUnpublishing := func(name string, write func() int) int {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM reviews WHERE id=$1 FOR UPDATE`, racy); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE reviews SET status='draft' WHERE id=$1`, racy); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan int, 1)
+		go func() { done <- write() }()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting int
+			if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'`, schema).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			select {
+			case code := <-done:
+				t.Fatalf("%s did not wait for unpublishing: %d", name, code)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never blocked", name)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		code := <-done
+		exec(`UPDATE reviews SET status='published' WHERE id=$1`, racy)
+		return code
+	}
+	racyState := func() (views, viewRows, likes, voteRows int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT views_count,
+				(SELECT COUNT(*) FROM review_views WHERE review_id=$1) + (SELECT COUNT(*) FROM review_guest_views WHERE review_id=$1),
+				likes_count, (SELECT COUNT(*) FROM review_votes WHERE review_id=$1)
+			FROM reviews WHERE id=$1`, racy).Scan(&views, &viewRows, &likes, &voteRows); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	for name, write := range map[string]func() int{
+		"user view":  func() int { return send("PUT", racyPath+"/view", "1", "", "") },
+		"guest view": func() int { return send("PUT", racyPath+"/view", "", uuid.NewString(), "") },
+		"like":       func() int { return send("PUT", racyPath+"/vote", "1", "", `{"isLike":true}`) },
+	} {
+		if code := whileUnpublishing(name, write); code != 404 {
+			t.Fatalf("%s of a review unpublished meanwhile: %d", name, code)
+		}
+		if views, viewRows, likes, voteRows := racyState(); views+viewRows+likes+voteRows != 0 {
+			t.Fatalf("%s recorded on an unpublished review: views=%d/%d likes=%d/%d", name, views, viewRows, likes, voteRows)
+		}
+	}
+
+	// The same user liking twice at once is counted once.
+	var votes sync.WaitGroup
+	voteCodes := make(chan int, 6)
+	for range 6 {
+		votes.Go(func() { voteCodes <- send("PUT", racyPath+"/vote", "2", "", `{"isLike":true}`) })
+	}
+	votes.Wait()
+	close(voteCodes)
+	for code := range voteCodes {
+		if code != 204 {
+			t.Fatalf("concurrent like: %d", code)
+		}
+	}
+	if _, _, likes, voteRows := racyState(); likes != 1 || voteRows != 1 {
+		t.Fatalf("one user's concurrent likes: likes_count=%d votes=%d", likes, voteRows)
+	}
 }

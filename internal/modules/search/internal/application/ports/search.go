@@ -52,17 +52,18 @@ type UserHit struct {
 
 // ReviewHit is a published review title match.
 type ReviewHit struct {
-	ID          uuid.UUID
-	Title       string
-	AuthorID    uuid.UUID
-	Username    string
-	PhotoURL    string
-	AvatarFrame string
-	Backdrop    string
-	MediaObject MediaRef
-	Rating      int16
-	LikesCount  int64
-	ViewsCount  int64
+	ID            uuid.UUID
+	Title         string
+	AuthorID      uuid.UUID
+	Username      string
+	PhotoURL      string
+	AvatarFrame   string
+	Backdrop      string
+	MediaObject   MediaRef
+	Rating        int16
+	LikesCount    int64
+	ViewsCount    int64
+	CommentsCount int64
 }
 
 // MediaHit is a media object title match.

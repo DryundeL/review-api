@@ -31,7 +31,9 @@ func (h *VoteReviewHandler) Handle(ctx context.Context, reviewID, userID uuid.UU
 		return contract.ErrInvalid
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		item, err := h.repo.Get(txCtx, reviewID)
+		// Locked: votes on one review are serialized, so the previous vote UpsertVote reads cannot
+		// change before likes_count is adjusted, and an unpublished review takes no vote.
+		item, err := h.repo.GetForCounterUpdate(txCtx, reviewID)
 		if err != nil {
 			return err
 		}

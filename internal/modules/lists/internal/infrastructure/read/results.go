@@ -13,6 +13,11 @@ import (
 	"review-api/internal/modules/lists/internal/domain"
 )
 
+// openResultCommentsSQL is the denormalized comment counter of an open result (r = list_results,
+// t = list_templates). Drafts and moderated results show 0: their comments are not readable.
+const openResultCommentsSQL = `(CASE WHEN r.status = 'published' AND r.moderation_hidden_at IS NULL
+	AND t.moderation_hidden_at IS NULL THEN r.comments_count ELSE 0 END)::bigint`
+
 // Result loads a result that is not deleted, with its snapshot and the public state of its
 // template. The template title and author come from the snapshot, never from a draft.
 func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView, error) {
@@ -26,7 +31,8 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 			COALESCE(v.type_code, 'mixed'), v.title, v.author_id, COALESCE(tu.username, ''), COALESCE(tu.photo_url, ''),
 			t.moderation_hidden_at IS NOT NULL,
 			t.status = 'published' AND t.visibility = 'public' AND t.deleted_at IS NULL AND t.moderation_hidden_at IS NULL,
-			r.likes_count, r.dislikes_count, r.views_count
+			r.likes_count, r.dislikes_count, r.views_count,
+			` + openResultCommentsSQL + `
 		FROM list_results r
 		JOIN list_template_versions v ON v.id = r.version_id
 		JOIN list_templates t ON t.id = r.template_id
@@ -39,7 +45,7 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 		&res.Title, &res.Description, &res.Status, &res.Visibility, &res.Revision, &res.FirstPublishedAt,
 		&res.ModerationHiddenAt, &res.CreatedAt, &v.UpdatedAt, &v.Author.Username, &v.Author.PhotoURL,
 		&v.TypeCode, &snap.Title, &v.TemplateAuthor.ID, &v.TemplateAuthor.Username, &v.TemplateAuthor.PhotoURL,
-		&v.TemplateModerated, &v.TemplatePublic, &v.LikesCount, &v.DislikesCount, &v.ViewsCount)
+		&v.TemplateModerated, &v.TemplatePublic, &v.LikesCount, &v.DislikesCount, &v.ViewsCount, &v.CommentsCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ResultView{}, contract.ErrNotFound
 	}

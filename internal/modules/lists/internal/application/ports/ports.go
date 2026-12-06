@@ -83,6 +83,7 @@ type ResultView struct {
 	LikesCount     int64
 	DislikesCount  int64
 	ViewsCount     int64
+	CommentsCount  int64
 	// ViewerIsLike is filled by GetResultHandler for a signed-in viewer.
 	ViewerIsLike *bool
 }
@@ -214,6 +215,7 @@ type ListCard struct {
 	UpdatedAt        time.Time
 	TemplateID       uuid.UUID // results only
 	TemplateTitle    string    // results only
+	CommentsCount    *int64    // results only
 }
 
 type ListReader interface {

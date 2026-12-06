@@ -180,7 +180,7 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 		SELECT r.id, r.title, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
 			mo.id, mo.title, COALESCE(mo.original_title, ''), mo.type, mo.poster_url,
-			r.rating, r.likes_count, r.views_count
+			r.rating, r.likes_count, r.views_count, r.comments_count::bigint
 		FROM reviews r
 		INNER JOIN users u ON u.id = r.author_id
 		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
@@ -204,7 +204,7 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 			&item.ID, &item.Title, &item.AuthorID, &item.Username, &item.PhotoURL,
 			&item.AvatarFrame, &item.Backdrop,
 			&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
-			&item.Rating, &item.LikesCount, &item.ViewsCount,
+			&item.Rating, &item.LikesCount, &item.ViewsCount, &item.CommentsCount,
 		); err != nil {
 			return nil, fmt.Errorf("scan review hit: %w", err)
 		}

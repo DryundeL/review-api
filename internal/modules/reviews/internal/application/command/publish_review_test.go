@@ -20,6 +20,10 @@ type editorFakeRepo struct {
 	publishes int
 }
 
+func (r *editorFakeRepo) GetForCounterUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error) {
+	return r.GetForUpdate(ctx, id)
+}
+
 func (r *editorFakeRepo) GetForUpdate(context.Context, uuid.UUID) (domain.Review, error) {
 	return r.review, nil
 }

@@ -76,7 +76,7 @@ var (
 			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
 			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,
 			lr.title, NULL::smallint, false,
-			lr.likes_count::bigint, lr.dislikes_count::bigint, lr.views_count::bigint, 0::bigint,
+			lr.likes_count::bigint, lr.dislikes_count::bigint, lr.views_count::bigint, lr.comments_count::bigint,
 			(SELECT v.is_like FROM list_result_votes v WHERE v.result_id = lr.id AND v.user_id = {viewer}),
 			lr.first_published_at AS sort_t,
 			COALESCE(lv.type_code, 'mixed'), lv.format,

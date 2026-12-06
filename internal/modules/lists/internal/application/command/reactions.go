@@ -56,7 +56,8 @@ func (h *ReactionHandler) View(ctx context.Context, resultID, userID uuid.UUID) 
 		return err
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		authorID, err := h.repo.LockOpenResult(txCtx, resultID, false)
+		// Exclusive: InsertView bumps views_count (see Comment).
+		authorID, err := h.repo.LockOpenResult(txCtx, resultID, true)
 		if err != nil {
 			return err
 		}
@@ -77,7 +78,8 @@ func (h *ReactionHandler) ViewAsGuest(ctx context.Context, resultID, visitorID u
 		return err
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		if _, err := h.repo.LockOpenResult(txCtx, resultID, false); err != nil {
+		// Exclusive: InsertGuestView bumps views_count (see Comment).
+		if _, err := h.repo.LockOpenResult(txCtx, resultID, true); err != nil {
 			return err
 		}
 		return h.repo.InsertGuestView(txCtx, resultID, visitorID)
@@ -100,7 +102,7 @@ func (h *ReactionHandler) Comment(ctx context.Context, resultID, authorID uuid.U
 	var out ports.Comment
 	err = h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
 		// Exclusive: InsertComment bumps comments_count, and a shared lock upgraded by that UPDATE
-		// would deadlock two comments created on the same result at once.
+		// would deadlock two concurrent writers on the same result. Views use the same lock.
 		if _, err := h.repo.LockOpenResult(txCtx, resultID, true); err != nil {
 			return err
 		}

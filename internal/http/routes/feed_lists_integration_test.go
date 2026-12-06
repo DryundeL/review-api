@@ -403,6 +403,54 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	}
 	check("PUT", resPath+"/vote", "alice", `{"isLike":false}`, 204)
 
+	// Concurrent first views of one result and one review, by guests and users, neither deadlock
+	// nor get lost.
+	var viewsBefore struct {
+		ViewsCount int64 `json:"viewsCount"`
+	}
+	decode(check("GET", resPath, "", "", 200), &viewsBefore)
+	reviewBefore := viewsBefore
+	decode(check("GET", reviewPath, "", "", 200), &reviewBefore)
+	const guestViews = 8
+	viewFailures := make(chan string, 4*guestViews)
+	view := func(path, token, visitor string) {
+		req := httptest.NewRequest("PUT", "/v1"+path, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		} else {
+			req.Header.Set("X-Visitor-Id", visitor)
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != 204 {
+			viewFailures <- path + ": " + rec.Body.String()
+		}
+	}
+	// alice has not viewed the result yet and bob has not viewed the review: one user view each.
+	wg.Go(func() { view(resPath+"/view", "alice", "") })
+	wg.Go(func() { view(reviewPath+"/view", "bob", "") })
+	for range guestViews {
+		wg.Go(func() { view(resPath+"/view", "", uuid.NewString()) })
+		wg.Go(func() { view(reviewPath+"/view", "", uuid.NewString()) })
+	}
+	wg.Wait()
+	close(viewFailures)
+	for msg := range viewFailures {
+		t.Fatalf("concurrent view: %s", msg)
+	}
+	var viewsAfter struct {
+		ViewsCount int64 `json:"viewsCount"`
+	}
+	decode(check("GET", resPath, "", "", 200), &viewsAfter)
+	if viewsAfter.ViewsCount != viewsBefore.ViewsCount+guestViews+1 {
+		t.Fatalf("result views %d -> %d", viewsBefore.ViewsCount, viewsAfter.ViewsCount)
+	}
+	reviewAfter := viewsAfter
+	decode(check("GET", reviewPath, "", "", 200), &reviewAfter)
+	if reviewAfter.ViewsCount != reviewBefore.ViewsCount+guestViews+1 {
+		t.Fatalf("review views %d -> %d", reviewBefore.ViewsCount, reviewAfter.ViewsCount)
+	}
+
 	// A moderated result keeps the counter but shows 0 to its author: its comments are not readable.
 	exec(`UPDATE list_results SET moderation_hidden_at = NOW() WHERE id = $1`, res.ID)
 	var mine cardsPage

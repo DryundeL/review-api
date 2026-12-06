@@ -117,6 +117,9 @@ type ReactionWriter interface {
 	// CommentExists reports whether the comment belongs to the result.
 	CommentExists(ctx context.Context, resultID, commentID uuid.UUID) (bool, error)
 	InsertComment(ctx context.Context, c domain.Comment) error
+	// LockComment locks a comment of the result for update, or returns contract.ErrNotFound.
+	LockComment(ctx context.Context, resultID, commentID uuid.UUID) (domain.Comment, error)
+	UpdateCommentBody(ctx context.Context, c domain.Comment) error
 }
 
 // Comment is a comment with its author for the read side.

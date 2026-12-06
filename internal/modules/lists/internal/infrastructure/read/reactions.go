@@ -21,7 +21,7 @@ const openResultSQL = `
 		AND r.moderation_hidden_at IS NULL AND t.moderation_hidden_at IS NULL`
 
 const commentSelect = `
-	SELECT c.id, c.result_id, c.author_id, c.parent_id, c.body, c.created_at,
+	SELECT c.id, c.result_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited_at,
 		COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 		EXISTS (SELECT 1 FROM list_result_comments child WHERE child.result_id = c.result_id AND child.parent_id = c.id)
 	FROM list_result_comments c
@@ -50,7 +50,7 @@ func (r *Repository) ViewerVote(ctx context.Context, resultID, viewerID uuid.UUI
 
 func scanComment(row pgx.Row) (ports.Comment, error) {
 	var c ports.Comment
-	err := row.Scan(&c.ID, &c.ResultID, &c.AuthorID, &c.ParentID, &c.Body, &c.CreatedAt,
+	err := row.Scan(&c.ID, &c.ResultID, &c.AuthorID, &c.ParentID, &c.Body, &c.CreatedAt, &c.EditedAt,
 		&c.Author.Username, &c.Author.PhotoURL, &c.HasReplies)
 	c.Author.ID = c.AuthorID
 	return c, err

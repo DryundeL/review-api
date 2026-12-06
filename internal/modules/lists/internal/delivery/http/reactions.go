@@ -30,6 +30,7 @@ type commentJSON struct {
 	Author     authorJSON `json:"author"`
 	Body       string     `json:"body"`
 	CreatedAt  string     `json:"createdAt"`
+	EditedAt   *string    `json:"editedAt"`
 	HasReplies bool       `json:"hasReplies"`
 }
 
@@ -41,7 +42,7 @@ type commentPageJSON struct {
 func commentResponse(c ports.Comment) commentJSON {
 	return commentJSON{
 		ID: c.ID.String(), ResultID: c.ResultID.String(), ParentID: idPtrJSON(c.ParentID), Author: authorOf(c.Author),
-		Body: c.Body, CreatedAt: timeJSON(c.CreatedAt), HasReplies: c.HasReplies,
+		Body: c.Body, CreatedAt: timeJSON(c.CreatedAt), EditedAt: timePtrJSON(c.EditedAt), HasReplies: c.HasReplies,
 	}
 }
 
@@ -94,6 +95,21 @@ func (h *Handler) ViewResult(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// readCommentBody reads the raw body: JSON decoding would silently replace invalid UTF-8.
+func readCommentBody(c echo.Context) ([]byte, error) {
+	data, err := io.ReadAll(http.MaxBytesReader(c.Response(), c.Request().Body, maxCommentBodyBytes))
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return nil, httperr.New(http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body is too large")
+		}
+		return nil, httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	}
+	if !utf8.Valid(data) {
+		return nil, mapError(contract.Field("body", contract.ReasonInvalid))
+	}
+	return data, nil
+}
+
 func (h *Handler) CreateResultComment(c echo.Context) error {
 	userID, err := h.requireUser(c)
 	if err != nil {
@@ -103,16 +119,9 @@ func (h *Handler) CreateResultComment(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	// Read the raw body: JSON decoding would silently replace invalid UTF-8.
-	data, err := io.ReadAll(http.MaxBytesReader(c.Response(), c.Request().Body, maxCommentBodyBytes))
+	data, err := readCommentBody(c)
 	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return httperr.New(http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body is too large")
-		}
-		return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
-	}
-	if !utf8.Valid(data) {
-		return mapError(contract.Field("body", contract.ReasonInvalid))
+		return err
 	}
 	var body struct {
 		Body     string     `json:"body"`
@@ -127,6 +136,41 @@ func (h *Handler) CreateResultComment(c echo.Context) error {
 	}
 	noStore(c)
 	return c.JSON(http.StatusCreated, commentResponse(item))
+}
+
+// EditResultComment replaces the text of the caller's own comment; editedAt marks the change.
+func (h *Handler) EditResultComment(c echo.Context) error {
+	userID, err := h.requireUser(c)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	commentID, err := pathID(c, "commentId")
+	if err != nil {
+		return err
+	}
+	data, err := readCommentBody(c)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Body *string `json:"body"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	}
+	if body.Body == nil {
+		return mapError(contract.Field("body", contract.ReasonRequired))
+	}
+	item, err := h.d.Reactions.EditComment(c.Request().Context(), id, commentID, userID, *body.Body)
+	if err != nil {
+		return mapError(err)
+	}
+	noStore(c)
+	return c.JSON(http.StatusOK, commentResponse(item))
 }
 
 func (h *Handler) ListResultComments(c echo.Context) error {

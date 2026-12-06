@@ -22,6 +22,10 @@ type CommentPosition struct {
 
 type CommentWriter interface {
 	CreateComment(context.Context, domain.Comment) error
+	// LockCommentForEdit locks a comment of a published review in the caller's transaction,
+	// or returns contract.ErrNotFound.
+	LockCommentForEdit(ctx context.Context, reviewID, commentID uuid.UUID) (domain.Comment, error)
+	UpdateCommentBody(context.Context, domain.Comment) error
 }
 
 type CommentReader interface {

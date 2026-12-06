@@ -36,6 +36,7 @@ type UserResolver interface {
 
 type Handler struct {
 	createComment *command.CreateCommentHandler
+	editComment   *command.EditCommentHandler
 	listComments  *query.ListCommentsHandler
 
 	list          *query.ListTypesHandler
@@ -57,6 +58,7 @@ type Handler struct {
 
 type HandlerDeps struct {
 	CreateComment *command.CreateCommentHandler
+	EditComment   *command.EditCommentHandler
 	ListComments  *query.ListCommentsHandler
 
 	ListTypes     *query.ListTypesHandler
@@ -79,6 +81,7 @@ type HandlerDeps struct {
 func NewHandler(deps HandlerDeps) *Handler {
 	return &Handler{
 		createComment: deps.CreateComment,
+		editComment:   deps.EditComment,
 		listComments:  deps.ListComments,
 
 		list:          deps.ListTypes,

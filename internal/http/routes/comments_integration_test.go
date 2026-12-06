@@ -141,6 +141,7 @@ func TestCommentsIntegration(t *testing.T) {
 		ID         uuid.UUID  `json:"id"`
 		ParentID   *uuid.UUID `json:"parentId"`
 		Body       string     `json:"body"`
+		EditedAt   *string    `json:"editedAt"`
 		HasReplies bool       `json:"hasReplies"`
 		Author     struct {
 			ID uuid.UUID `json:"id"`
@@ -291,6 +292,56 @@ func TestCommentsIntegration(t *testing.T) {
 		for _, id := range []uuid.UUID{draft, uuid.New()} {
 			request("GET", "/reviews/"+id.String()+"/comments", "", "", 404)
 			request("POST", "/reviews/"+id.String()+"/comments", "1", `{"body":"hidden"}`, 404)
+		}
+	})
+
+	t.Run("edit", func(t *testing.T) {
+		edit := func(token, id, body string, status int) comment {
+			t.Helper()
+			rec := request("PATCH", path+"/"+id, token, body, status)
+			var c comment
+			if status == 200 {
+				if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return c
+		}
+		if root.EditedAt != nil {
+			t.Fatalf("new comment is marked edited: %+v", root)
+		}
+		edited := edit("2", root.ID.String(), `{"body":"  Исправлено 🙂 ","parentId":null,"authorId":"`+ids[0].String()+`"}`, 200)
+		if edited.ID != root.ID || edited.Body != "Исправлено 🙂" || edited.EditedAt == nil || edited.Author.ID != ids[1] || !edited.HasReplies {
+			t.Fatalf("edited=%+v", edited)
+		}
+		if p := list(""); p.Items[0].ID != root.ID || p.Items[0].Body != "Исправлено 🙂" || p.Items[0].EditedAt == nil || *p.Items[0].EditedAt != *edited.EditedAt {
+			t.Fatalf("listed=%+v", p.Items[0])
+		}
+		same := edit("2", root.ID.String(), `{"body":"Исправлено 🙂"}`, 200)
+		if same.EditedAt == nil || *same.EditedAt != *edited.EditedAt {
+			t.Fatalf("unchanged text moved editedAt: %+v", same)
+		}
+		if n := count(`SELECT COUNT(*) FROM review_comments WHERE id=$1 AND author_id=$2 AND parent_id IS NULL AND edited_at >= created_at`, root.ID, ids[1]); n != 1 {
+			t.Fatal("edit changed author, parent or edited_at")
+		}
+		if n := count(`SELECT COUNT(*) FROM outbox_messages WHERE payload->>'commentId'=$1`, root.ID.String()); n != 1 {
+			t.Fatalf("edit wrote outbox events: %d", n)
+		}
+		edit("", root.ID.String(), `{"body":"no auth"}`, 401)
+		edit("3", root.ID.String(), `{"body":"чужой"}`, 403)
+		edit("1", root.ID.String(), `{"body":"автор отзыва"}`, 403)
+		for _, body := range []string{`{`, `[]`, `{"body":1}`} {
+			edit("2", root.ID.String(), body, 400)
+		}
+		for _, body := range []string{`{}`, `{"body":null}`, `{"body":" "}`, `{"body":"\u0000"}`, `{"body":"` + strings.Repeat("🙂", 2001) + `"}`, `{"body":"` + string([]byte{0xff}) + `"}`} {
+			edit("2", root.ID.String(), body, 422)
+		}
+		edit("2", "bad", `{"body":"x"}`, 422)
+		edit("2", uuid.NewString(), `{"body":"x"}`, 404)
+		request("PATCH", "/reviews/"+other.String()+"/comments/"+root.ID.String(), "2", `{"body":"cross-review"}`, 404)
+		request("PATCH", "/reviews/"+draft.String()+"/comments/"+root.ID.String(), "2", `{"body":"draft"}`, 404)
+		if p := list(""); p.Items[0].Body != "Исправлено 🙂" {
+			t.Fatalf("rejected edit changed comment: %+v", p.Items[0])
 		}
 	})
 

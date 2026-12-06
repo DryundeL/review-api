@@ -19,6 +19,8 @@ type Comment struct {
 	ParentID  *uuid.UUID
 	Body      string
 	CreatedAt time.Time
+	// EditedAt is the time of the last change of Body; nil if the comment was never edited.
+	EditedAt *time.Time
 }
 
 // NewComment validates the body: trimmed, 1..MaxCommentLen code points, no control characters
@@ -40,4 +42,30 @@ func NewComment(id, resultID, authorID uuid.UUID, parentID *uuid.UUID, body stri
 	return Comment{
 		ID: id, ResultID: resultID, AuthorID: authorID, ParentID: cloneID(parentID), Body: clean, CreatedAt: now.UTC(),
 	}, nil
+}
+
+// Edit replaces the text on behalf of editorID, who must be the author, with the rules of
+// NewComment. It reports whether the text changed: the same text keeps EditedAt as it is.
+func (c *Comment) Edit(editorID uuid.UUID, body string, now time.Time) (bool, error) {
+	if editorID == uuid.Nil || editorID != c.AuthorID {
+		return false, contract.ErrForbidden
+	}
+	clean, err := cleanField(body, MaxCommentLen, true, "body", -1)
+	if err != nil {
+		return false, err
+	}
+	if clean == "" {
+		return false, contract.Field("body", contract.ReasonRequired)
+	}
+	if clean == c.Body {
+		return false, nil
+	}
+	// Clocks of different instances may disagree; an edit is never earlier than the comment.
+	now = now.UTC()
+	if now.Before(c.CreatedAt) {
+		now = c.CreatedAt
+	}
+	c.Body = clean
+	c.EditedAt = &now
+	return true, nil
 }

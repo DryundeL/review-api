@@ -23,11 +23,17 @@ type commentJSON struct {
 	Author     *authorJSON `json:"author"`
 	Body       string      `json:"body"`
 	CreatedAt  string      `json:"createdAt"`
+	EditedAt   *string     `json:"editedAt"`
 	HasReplies bool        `json:"hasReplies"`
 }
 
 func commentResponse(item ports.Comment) commentJSON {
-	return commentJSON{ID: item.ID, ReviewID: item.ReviewID, ParentID: item.ParentID, Author: authorResponse(item.Author), Body: item.Body, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), HasReplies: item.HasReplies}
+	var editedAt *string
+	if item.EditedAt != nil {
+		s := item.EditedAt.UTC().Format(time.RFC3339Nano)
+		editedAt = &s
+	}
+	return commentJSON{ID: item.ID, ReviewID: item.ReviewID, ParentID: item.ParentID, Author: authorResponse(item.Author), Body: item.Body, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), EditedAt: editedAt, HasReplies: item.HasReplies}
 }
 
 func commentReviewID(c echo.Context) (uuid.UUID, error) {
@@ -47,13 +53,9 @@ func (h *Handler) CreateComment(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	// Read a bounded raw body before JSON decoding, which otherwise replaces invalid UTF-8.
-	data, err := io.ReadAll(http.MaxBytesReader(c.Response(), c.Request().Body, 32*1024))
+	data, err := readCommentBody(c)
 	if err != nil {
-		return httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
-	}
-	if !utf8.Valid(data) {
-		return mapReviewError(contract.FieldError{Field: "body"})
+		return err
 	}
 	var body struct {
 		Body     string  `json:"body"`
@@ -76,6 +78,53 @@ func (h *Handler) CreateComment(c echo.Context) error {
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
 	return c.JSON(http.StatusCreated, commentResponse(item))
+}
+
+// readCommentBody reads a bounded raw body before JSON decoding, which otherwise replaces invalid UTF-8.
+func readCommentBody(c echo.Context) ([]byte, error) {
+	data, err := io.ReadAll(http.MaxBytesReader(c.Response(), c.Request().Body, 32*1024))
+	if err != nil {
+		return nil, httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
+	}
+	if !utf8.Valid(data) {
+		return nil, mapReviewError(contract.FieldError{Field: "body"})
+	}
+	return data, nil
+}
+
+// EditComment replaces the text of the caller's own comment; editedAt marks the change.
+func (h *Handler) EditComment(c echo.Context) error {
+	editorID, err := h.resolveUser(c)
+	if err != nil {
+		return err
+	}
+	reviewID, err := commentReviewID(c)
+	if err != nil {
+		return err
+	}
+	commentID, err := uuid.Parse(c.Param("commentId"))
+	if err != nil || commentID == uuid.Nil {
+		return mapReviewError(contract.FieldError{Field: "commentId"})
+	}
+	data, err := readCommentBody(c)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Body *string `json:"body"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
+	}
+	if body.Body == nil {
+		return mapReviewError(contract.FieldError{Field: "body"})
+	}
+	item, err := h.editComment.Handle(c.Request().Context(), reviewID, commentID, editorID, *body.Body)
+	if err != nil {
+		return mapReviewError(err)
+	}
+	c.Response().Header().Set("Cache-Control", "no-store")
+	return c.JSON(http.StatusOK, commentResponse(item))
 }
 
 func (h *Handler) ListComments(c echo.Context) error {

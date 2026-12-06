@@ -255,6 +255,37 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	}
 	check("GET", resPath+"/comments?limit=0x", "", "", 422)
 
+	// Editing: only the author, the same text keeps the mark, editedAt is listed.
+	var edited struct {
+		ID       string  `json:"id"`
+		Body     string  `json:"body"`
+		EditedAt *string `json:"editedAt"`
+	}
+	commentPath := resPath + "/comments/" + comment.ID
+	check("PATCH", commentPath, "", `{"body":"x"}`, 401)
+	check("PATCH", commentPath, "bob", `{"body":"чужой"}`, 403)
+	check("PATCH", commentPath, "carol", `{"body":"   "}`, 422)
+	check("PATCH", commentPath, "carol", `{}`, 422)
+	check("PATCH", commentPath, "carol", `{`, 400)
+	check("PATCH", resPath+"/comments/"+uuid.NewString(), "carol", `{"body":"x"}`, 404)
+	decode(check("PATCH", commentPath, "carol", `{"body":" Отличный топ "}`, 200), &edited)
+	if edited.ID != comment.ID || edited.Body != "Отличный топ" || edited.EditedAt == nil {
+		t.Fatalf("edited comment = %+v", edited)
+	}
+	firstEdit := *edited.EditedAt
+	decode(check("PATCH", commentPath, "carol", `{"body":"Отличный топ"}`, 200), &edited)
+	if edited.EditedAt == nil || *edited.EditedAt != firstEdit {
+		t.Fatalf("unchanged text moved editedAt: %+v", edited)
+	}
+	rec = check("GET", resPath+"/comments", "", "", 200)
+	if !strings.Contains(rec.Body.String(), `"editedAt":"`+firstEdit+`"`) || !strings.Contains(rec.Body.String(), "Отличный топ") {
+		t.Fatalf("edited comment in list: %s", rec.Body.String())
+	}
+	rec = check("GET", resPath+"/comments?parentId="+comment.ID, "", "", 200)
+	if !strings.Contains(rec.Body.String(), `"editedAt":null`) {
+		t.Fatalf("unedited reply: %s", rec.Body.String())
+	}
+
 	// The mixed feed: newest first, both kinds, each with its own fields.
 	p := getFeed("", "carol")
 	if len(p.Items) != 2 || p.Items[0].Kind != "list" || p.Items[1].Kind != "review" {

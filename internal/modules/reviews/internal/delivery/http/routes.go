@@ -38,6 +38,7 @@ func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.Middleware
 	g.POST("/reviews/:id/publish", h.PublishReview, auth, limit)
 	g.GET("/reviews/:id/comments", h.ListComments, opt)
 	g.POST("/reviews/:id/comments", h.CreateComment, auth)
+	g.PATCH("/reviews/:id/comments/:commentId", h.EditComment, auth)
 	g.DELETE("/reviews/:id", h.DeleteReview, auth)
 	g.PUT("/reviews/:id/vote", h.VoteReview, auth)
 	g.PUT("/reviews/:id/view", h.ViewReview, guestViews, opt)

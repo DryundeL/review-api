@@ -123,3 +123,33 @@ func (h *ReactionHandler) Comment(ctx context.Context, resultID, authorID uuid.U
 	}
 	return out, nil
 }
+
+// EditComment replaces the text of the editor's own comment on an open result.
+func (h *ReactionHandler) EditComment(ctx context.Context, resultID, commentID, editorID uuid.UUID, body string) (ports.Comment, error) {
+	if err := h.ready(editorID); err != nil {
+		return ports.Comment{}, err
+	}
+	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if _, err := h.repo.LockOpenResult(txCtx, resultID, false); err != nil {
+			return err
+		}
+		c, err := h.repo.LockComment(txCtx, resultID, commentID)
+		if err != nil {
+			return err
+		}
+		changed, err := c.Edit(editorID, body, time.Now())
+		if err != nil || !changed {
+			return err
+		}
+		return h.repo.UpdateCommentBody(txCtx, c)
+	})
+	if err != nil {
+		return ports.Comment{}, fmt.Errorf("edit list comment: %w", err)
+	}
+	// Read after commit: the reader works on the pool, outside the transaction.
+	out, err := h.comments.Comment(ctx, resultID, commentID)
+	if err != nil {
+		return ports.Comment{}, fmt.Errorf("read list comment: %w", err)
+	}
+	return out, nil
+}

@@ -36,6 +36,7 @@ type Dependencies struct {
 
 type Module struct {
 	createComment *command.CreateCommentHandler
+	editComment   *command.EditCommentHandler
 	listComments  *query.ListCommentsHandler
 	comments      *read.ReviewRepository
 
@@ -72,6 +73,7 @@ func New(deps Dependencies) *Module {
 	}
 	return &Module{
 		createComment: command.NewCreateCommentHandler(reviewWriter, reviewReader, tx, pub),
+		editComment:   command.NewEditCommentHandler(reviewWriter, reviewReader, tx),
 		listComments:  query.NewListCommentsHandler(reviewReader),
 		comments:      reviewReader,
 
@@ -158,6 +160,7 @@ func (m *Module) Name() string { return "reviews" }
 func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) {
 	reviewshttp.Register(g, reviewshttp.NewHandler(reviewshttp.HandlerDeps{
 		CreateComment: m.createComment,
+		EditComment:   m.editComment,
 		ListComments:  m.listComments,
 
 		ListTypes:     m.list,

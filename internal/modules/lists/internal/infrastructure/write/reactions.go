@@ -143,6 +143,37 @@ func (r *Repository) InsertComment(ctx context.Context, c domain.Comment) error 
 	return nil
 }
 
+func (r *Repository) LockComment(ctx context.Context, resultID, commentID uuid.UUID) (domain.Comment, error) {
+	if _, ok := transaction.TxFromContext(ctx); !ok {
+		return domain.Comment{}, contract.ErrInvalid
+	}
+	var c domain.Comment
+	err := r.queryRow(ctx, `
+		SELECT id, result_id, author_id, parent_id, body, created_at, edited_at
+		FROM list_result_comments WHERE result_id = $1 AND id = $2
+		FOR UPDATE`, resultID, commentID).
+		Scan(&c.ID, &c.ResultID, &c.AuthorID, &c.ParentID, &c.Body, &c.CreatedAt, &c.EditedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Comment{}, contract.ErrNotFound
+	}
+	if err != nil {
+		return domain.Comment{}, fmt.Errorf("lock list comment: %w", err)
+	}
+	return c, nil
+}
+
+func (r *Repository) UpdateCommentBody(ctx context.Context, c domain.Comment) error {
+	tag, err := r.exec(ctx, `UPDATE list_result_comments SET body = $3, edited_at = $4 WHERE result_id = $1 AND id = $2`,
+		c.ResultID, c.ID, c.Body, c.EditedAt)
+	if err != nil {
+		return fmt.Errorf("update list comment: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return contract.ErrNotFound
+	}
+	return nil
+}
+
 // mapReactionError: a user or parent comment removed in a race is the same 404 as a missing one.
 func mapReactionError(err error) error {
 	var pgErr *pgconn.PgError

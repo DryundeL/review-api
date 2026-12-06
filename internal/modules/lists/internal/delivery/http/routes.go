@@ -56,6 +56,7 @@ func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.Middleware
 	g.PUT("/list-results/:id/view", h.ViewResult, guestViews, opt)
 	g.GET("/list-results/:id/comments", h.ListResultComments, opt)
 	g.POST("/list-results/:id/comments", h.CreateResultComment, auth)
+	g.PATCH("/list-results/:id/comments/:commentId", h.EditResultComment, auth)
 
 	// Admin middleware per route: a "/admin" group would add a catch-all shared with other modules.
 	g.GET("/admin/list-reports", h.ReportQueue, admin)

@@ -10,6 +10,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"review-api/internal/http/httperr"
+	"review-api/internal/http/visitor"
 	authcontract "review-api/internal/modules/auth/contract"
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	gamificationcontract "review-api/internal/modules/gamification/contract"
@@ -311,8 +312,9 @@ func (h *Handler) VoteReview(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// ViewReview counts a view: by user for signed-in requests, by X-Visitor-Id for guests.
 func (h *Handler) ViewReview(c echo.Context) error {
-	userID, err := h.resolveUser(c)
+	userID, err := h.optionalUser(c)
 	if err != nil {
 		return err
 	}
@@ -320,7 +322,16 @@ func (h *Handler) ViewReview(c echo.Context) error {
 	if err != nil {
 		return httperr.New(http.StatusNotFound, "NOT_FOUND", "review not found")
 	}
-	if err := h.viewReview.Handle(c.Request().Context(), id, userID); err != nil {
+	if userID != uuid.Nil {
+		err = h.viewReview.Handle(c.Request().Context(), id, userID)
+	} else {
+		visitorID, verr := visitor.ID(c)
+		if verr != nil {
+			return verr
+		}
+		err = h.viewReview.HandleGuest(c.Request().Context(), id, visitorID)
+	}
+	if err != nil {
 		return mapReviewError(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")

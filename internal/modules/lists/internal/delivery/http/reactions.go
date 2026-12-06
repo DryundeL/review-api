@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"review-api/internal/http/httperr"
+	"review-api/internal/http/visitor"
 	"review-api/internal/modules/lists/contract"
 	"review-api/internal/modules/lists/internal/application/ports"
 )
@@ -67,8 +68,9 @@ func (h *Handler) VoteResult(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// ViewResult counts a view: by user for signed-in requests, by X-Visitor-Id for guests.
 func (h *Handler) ViewResult(c echo.Context) error {
-	userID, err := h.requireUser(c)
+	userID, err := h.optionalUser(c)
 	if err != nil {
 		return err
 	}
@@ -76,7 +78,16 @@ func (h *Handler) ViewResult(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.d.Reactions.View(c.Request().Context(), id, userID); err != nil {
+	if userID != uuid.Nil {
+		err = h.d.Reactions.View(c.Request().Context(), id, userID)
+	} else {
+		visitorID, verr := visitor.ID(c)
+		if verr != nil {
+			return verr
+		}
+		err = h.d.Reactions.ViewAsGuest(c.Request().Context(), id, visitorID)
+	}
+	if err != nil {
 		return mapError(err)
 	}
 	noStore(c)

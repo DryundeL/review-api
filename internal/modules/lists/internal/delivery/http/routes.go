@@ -10,7 +10,11 @@ import (
 // maxWriteBodyBytes caps JSON writes: 50 items and 10 tiers with full-length text fit well below it.
 const maxWriteBodyBytes = "128K"
 
-func Register(g *echo.Group, h *Handler, admin, auth echo.MiddlewareFunc, profileAccess ...echo.MiddlewareFunc) {
+// guestViews limits guest view requests (see ratelimit.GuestViews); nil adds no limit.
+func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.MiddlewareFunc, profileAccess ...echo.MiddlewareFunc) {
+	if guestViews == nil {
+		guestViews = passThrough
+	}
 	if auth == nil {
 		auth = denyUnauthorized
 	}
@@ -49,7 +53,7 @@ func Register(g *echo.Group, h *Handler, admin, auth echo.MiddlewareFunc, profil
 	g.POST("/list-results/:id/copy", h.CopyResult, auth)
 	g.POST("/list-results/:id/reports", h.ReportResult, auth, limit)
 	g.PUT("/list-results/:id/vote", h.VoteResult, auth, limit)
-	g.PUT("/list-results/:id/view", h.ViewResult, auth)
+	g.PUT("/list-results/:id/view", h.ViewResult, guestViews, opt)
 	g.GET("/list-results/:id/comments", h.ListResultComments, opt)
 	g.POST("/list-results/:id/comments", h.CreateResultComment, auth)
 
@@ -78,3 +82,5 @@ func denyUnauthorized(echo.HandlerFunc) echo.HandlerFunc {
 		return httperr.Unauthorized("unauthorized")
 	}
 }
+
+func passThrough(next echo.HandlerFunc) echo.HandlerFunc { return next }

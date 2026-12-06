@@ -128,7 +128,7 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	feed := feedmodule.New(feedmodule.Dependencies{Pool: pool, Auth: auth, Users: users})
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
-	SetupAPIRoutes(e, APIModules{Users: users, Lists: lists, Feed: feed}, APIOptions{})
+	SetupAPIRoutes(e, APIModules{Users: users, Reviews: reviews, Lists: lists, Feed: feed}, APIOptions{})
 
 	check := func(method, path, token, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -143,6 +143,19 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 			t.Fatalf("%s %s as %q: %d %s", method, path, token, rec.Code, rec.Body.String())
 		}
 		return rec
+	}
+	// guest sends a view without Authorization, with the given X-Visitor-Id.
+	guest := func(path, visitorID string, status int) {
+		t.Helper()
+		req := httptest.NewRequest("PUT", "/v1"+path, nil)
+		if visitorID != "" {
+			req.Header.Set("X-Visitor-Id", visitorID)
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("guest PUT %s: %d %s", path, rec.Code, rec.Body.String())
+		}
 	}
 	decode := func(rec *httptest.ResponseRecorder, v any) {
 		t.Helper()
@@ -170,6 +183,7 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 
 	// A draft takes no reactions and is not in the feed.
 	check("PUT", resPath+"/vote", "carol", `{"isLike":true}`, 404)
+	guest(resPath+"/view", uuid.NewString(), 404)
 	if p := getFeed("?kind=lists", ""); len(p.Items) != 0 {
 		t.Fatalf("draft in the feed: %+v", p)
 	}
@@ -182,13 +196,37 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	check("PUT", resPath+"/view", "carol", "", 204)
 	check("PUT", resPath+"/view", "bob", "", 204) // the author's own view is not counted
 	check("PUT", "/list-results/"+uuid.NewString()+"/view", "carol", "", 404)
+	// Guests count once per X-Visitor-Id, apart from users.
+	visitorA, visitorB := uuid.NewString(), uuid.NewString()
+	guest(resPath+"/view", visitorA, 204)
+	guest(resPath+"/view", visitorA, 204)
+	guest(resPath+"/view", visitorB, 204)
+	guest(resPath+"/view", "", 400)
+	guest(resPath+"/view", "not-a-uuid", 400)
+	guest(resPath+"/view", "00000000-0000-0000-0000-000000000000", 400)
+	guest("/list-results/"+uuid.NewString()+"/view", visitorA, 404)
+	// The same for reviews, read from the denormalized counter.
+	reviewPath := "/reviews/" + review.String()
+	guest(reviewPath+"/view", visitorA, 204)
+	guest(reviewPath+"/view", visitorA, 204)
+	guest(reviewPath+"/view", "", 400)
+	guest("/reviews/"+uuid.NewString()+"/view", visitorA, 404)
+	check("PUT", reviewPath+"/view", "carol", "", 204)
+	check("PUT", reviewPath+"/view", "alice", "", 204) // the author's own view is not counted
+	var reviewPage struct {
+		ViewsCount int64 `json:"viewsCount"`
+	}
+	decode(check("GET", reviewPath, "", "", 200), &reviewPage)
+	if reviewPage.ViewsCount != 2 {
+		t.Fatalf("review views = %d, want 2", reviewPage.ViewsCount)
+	}
 	var page struct {
 		LikesCount   int64 `json:"likesCount"`
 		ViewsCount   int64 `json:"viewsCount"`
 		ViewerIsLike *bool `json:"viewerIsLike"`
 	}
 	decode(check("GET", resPath, "carol", "", 200), &page)
-	if page.LikesCount != 1 || page.ViewsCount != 1 || page.ViewerIsLike == nil || !*page.ViewerIsLike {
+	if page.LikesCount != 1 || page.ViewsCount != 3 || page.ViewerIsLike == nil || !*page.ViewerIsLike {
 		t.Fatalf("result page = %+v", page)
 	}
 
@@ -225,7 +263,7 @@ func TestFeedWithListsHTTPIntegration(t *testing.T) {
 	list, rev := p.Items[0], p.Items[1]
 	if list.ID != res.ID || list.Rating != nil || list.MediaObject != nil || list.List == nil ||
 		list.List.Format != "ranked" || list.List.TypeCode != "manga" || list.List.TemplateTitle != "Сэйнэн" ||
-		list.List.CoverURL != "https://cdn.example/b.jpg" || list.LikesCount != 1 || list.ViewsCount != 1 ||
+		list.List.CoverURL != "https://cdn.example/b.jpg" || list.LikesCount != 1 || list.ViewsCount != 3 ||
 		list.ViewerIsLike == nil || !*list.ViewerIsLike {
 		t.Fatalf("list item = %+v", list)
 	}

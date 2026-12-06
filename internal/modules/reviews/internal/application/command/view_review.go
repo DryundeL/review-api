@@ -58,3 +58,28 @@ func (h *ViewReviewHandler) Handle(ctx context.Context, reviewID, userID uuid.UU
 	}
 	return nil
 }
+
+// HandleGuest counts the first view of a guest visitor. Guests have no user id, so no
+// review.viewed event is published: its consumers expect a user.
+func (h *ViewReviewHandler) HandleGuest(ctx context.Context, reviewID, visitorID uuid.UUID) error {
+	if h == nil || h.repo == nil || h.tx == nil {
+		return contract.ErrInvalid
+	}
+	if reviewID == uuid.Nil || visitorID == uuid.Nil {
+		return contract.ErrInvalid
+	}
+	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		item, err := h.repo.Get(txCtx, reviewID)
+		if err != nil {
+			return err
+		}
+		if item.Status != domain.StatusPublished {
+			return contract.ErrNotFound
+		}
+		return h.repo.InsertGuestView(txCtx, reviewID, visitorID)
+	})
+	if err != nil {
+		return fmt.Errorf("view review as guest: %w", err)
+	}
+	return nil
+}

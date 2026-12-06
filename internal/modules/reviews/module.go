@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
+	"github.com/redis/go-redis/v9"
 
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/command"
@@ -16,6 +17,7 @@ import (
 	"review-api/internal/modules/reviews/internal/infrastructure/read"
 	"review-api/internal/modules/reviews/internal/infrastructure/write"
 	"review-api/internal/platform/outbox"
+	"review-api/internal/platform/ratelimit"
 	"review-api/internal/platform/transaction"
 )
 
@@ -25,6 +27,7 @@ type UserResolver interface {
 
 type Dependencies struct {
 	Pool                *pgxpool.Pool
+	Redis               *redis.Client
 	Admin               echo.MiddlewareFunc
 	Auth                echo.MiddlewareFunc
 	Users               UserResolver
@@ -53,6 +56,7 @@ type Module struct {
 	users         UserResolver
 	admin         echo.MiddlewareFunc
 	auth          echo.MiddlewareFunc
+	guestViews    echo.MiddlewareFunc
 }
 
 func New(deps Dependencies) *Module {
@@ -88,6 +92,7 @@ func New(deps Dependencies) *Module {
 		users:         deps.Users,
 		admin:         deps.Admin,
 		auth:          deps.Auth,
+		guestViews:    ratelimit.GuestViews(deps.Redis),
 	}
 }
 
@@ -170,7 +175,7 @@ func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) 
 		ListReasons:   m.listReasons,
 		CreateReport:  m.createReport,
 		Users:         m.users,
-	}), m.admin, m.auth, profileAccess)
+	}), m.admin, m.auth, m.guestViews, profileAccess)
 }
 
 func (m *Module) CommentNotificationRef(ctx context.Context, commentID uuid.UUID) (contract.CommentNotificationRef, error) {

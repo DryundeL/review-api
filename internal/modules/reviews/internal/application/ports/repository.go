@@ -112,6 +112,8 @@ type ReviewWriter interface {
 	GetForUpdate(ctx context.Context, id uuid.UUID) (domain.Review, error)
 	UpsertVote(ctx context.Context, reviewID, userID uuid.UUID, isLike bool) error
 	InsertView(ctx context.Context, reviewID, userID uuid.UUID) (inserted bool, err error)
+	// InsertGuestView records the first view of a guest visitor and bumps the counter.
+	InsertGuestView(ctx context.Context, reviewID, visitorID uuid.UUID) error
 	InsertReport(ctx context.Context, report Report) error
 	CountDistinctReporters(ctx context.Context, reviewID uuid.UUID) (int, error)
 	Unpublish(ctx context.Context, reviewID uuid.UUID) error

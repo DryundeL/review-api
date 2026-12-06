@@ -77,7 +77,7 @@ func newTestServer(h *Handler) *echo.Echo {
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
 	e.Use(i18n.Middleware())
-	Register(e.Group("/v1"), h, allowAll, withIdentity)
+	Register(e.Group("/v1"), h, allowAll, withIdentity, nil)
 	return e
 }
 

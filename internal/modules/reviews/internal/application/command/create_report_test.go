@@ -65,6 +65,10 @@ func (r *reportFakeRepo) GetForUpdate(context.Context, uuid.UUID) (domain.Review
 	return r.review, nil
 }
 func (r *reportFakeRepo) UpsertVote(context.Context, uuid.UUID, uuid.UUID, bool) error { return nil }
+func (r *reportFakeRepo) InsertGuestView(context.Context, uuid.UUID, uuid.UUID) error {
+	return nil
+}
+
 func (r *reportFakeRepo) InsertView(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 	return false, nil
 }

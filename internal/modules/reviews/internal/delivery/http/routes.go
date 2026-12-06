@@ -7,7 +7,11 @@ import (
 	"review-api/internal/http/httperr"
 )
 
-func Register(g *echo.Group, h *Handler, admin, auth echo.MiddlewareFunc, profileAccess ...echo.MiddlewareFunc) {
+// guestViews limits guest view requests (see ratelimit.GuestViews); nil adds no limit.
+func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.MiddlewareFunc, profileAccess ...echo.MiddlewareFunc) {
+	if guestViews == nil {
+		guestViews = passThrough
+	}
 	g.GET("/review-types", h.List)
 	g.GET("/review-statuses", h.Statuses)
 	g.GET("/report-reasons", h.ListReportReasons)
@@ -36,7 +40,7 @@ func Register(g *echo.Group, h *Handler, admin, auth echo.MiddlewareFunc, profil
 	g.POST("/reviews/:id/comments", h.CreateComment, auth)
 	g.DELETE("/reviews/:id", h.DeleteReview, auth)
 	g.PUT("/reviews/:id/vote", h.VoteReview, auth)
-	g.PUT("/reviews/:id/view", h.ViewReview, auth)
+	g.PUT("/reviews/:id/view", h.ViewReview, guestViews, opt)
 	g.POST("/reviews/:id/reports", h.CreateReport, auth)
 
 	adminGroup := g.Group("/admin/review-types", admin)
@@ -60,3 +64,5 @@ func denyUnauthorized(next echo.HandlerFunc) echo.HandlerFunc {
 		return httperr.Unauthorized("unauthorized")
 	}
 }
+
+func passThrough(next echo.HandlerFunc) echo.HandlerFunc { return next }

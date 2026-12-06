@@ -2,11 +2,17 @@ package ratelimit
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/labstack/echo/v4"
 	"github.com/redis/go-redis/v9"
+
+	"review-api/internal/http/httperr"
 )
 
 func newClient(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
@@ -75,5 +81,46 @@ func TestAllowCountsPerKey(t *testing.T) {
 	}
 	if ok, _ := Allow(ctx, client, "rl:u2", 2, time.Hour); !ok {
 		t.Fatal("other key must have its own window")
+	}
+}
+
+func TestGuestsLimitsOnlyRequestsWithoutAuthorization(t *testing.T) {
+	t.Parallel()
+	_, client := newClient(t)
+	mw := Guests(client, "views", 2, time.Hour)
+	ok := mw(func(c echo.Context) error { return c.NoContent(http.StatusNoContent) })
+	run := func(auth string) error {
+		req := httptest.NewRequest(http.MethodPut, "/", nil)
+		req.Header.Set(echo.HeaderXRealIP, "203.0.113.7")
+		if auth != "" {
+			req.Header.Set(echo.HeaderAuthorization, auth)
+		}
+		return ok(echo.New().NewContext(req, httptest.NewRecorder()))
+	}
+	for i := range 2 {
+		if err := run(""); err != nil {
+			t.Fatalf("guest request %d: %v", i, err)
+		}
+	}
+	err := run("")
+	var he *httperr.Error
+	if !errors.As(err, &he) || he.Status != http.StatusTooManyRequests {
+		t.Fatalf("over the limit: %v", err)
+	}
+	if err := run("Bearer x"); err != nil {
+		t.Fatalf("signed-in request was limited: %v", err)
+	}
+}
+
+func TestGuestsFailsClosedOnRedisError(t *testing.T) {
+	t.Parallel()
+	server, client := newClient(t)
+	server.Close()
+	mw := Guests(client, "views", 10, time.Hour)
+	req := httptest.NewRequest(http.MethodPut, "/", nil)
+	err := mw(func(echo.Context) error { return nil })(echo.New().NewContext(req, httptest.NewRecorder()))
+	var he *httperr.Error
+	if !errors.As(err, &he) || he.Status != http.StatusServiceUnavailable {
+		t.Fatalf("err = %v, want 503", err)
 	}
 }

@@ -69,7 +69,7 @@ func TestTopReviewsHTTP(t *testing.T) {
 			h := &Handler{listReviews: query.NewListReviewsHandler(reader)}
 			e := echo.New()
 			e.HTTPErrorHandler = httpserver.ErrorHandler
-			Register(e.Group("/v1"), h, nil, nil)
+			Register(e.Group("/v1"), h, nil, nil, nil)
 			rec := httptest.NewRecorder()
 			path := "/v1/media-objects/" + tc.path + "/top-reviews"
 			if tc.name == "empty" {
@@ -96,7 +96,7 @@ func TestReviewPublicReadAndProtectedWrites(t *testing.T) {
 	h := &Handler{getReview: query.NewGetReviewHandler(reader)}
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
-	Register(e.Group("/v1"), h, nil, nil)
+	Register(e.Group("/v1"), h, nil, nil, nil)
 	for _, tc := range []struct {
 		method, path string
 		status       int

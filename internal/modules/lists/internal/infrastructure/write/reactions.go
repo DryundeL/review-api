@@ -109,6 +109,20 @@ func (r *Repository) InsertView(ctx context.Context, resultID, userID uuid.UUID)
 	return nil
 }
 
+func (r *Repository) InsertGuestView(ctx context.Context, resultID, visitorID uuid.UUID) error {
+	if _, err := r.exec(ctx, `
+		WITH inserted AS (
+			INSERT INTO list_result_guest_views (result_id, visitor_id) VALUES ($1, $2)
+			ON CONFLICT (result_id, visitor_id) DO NOTHING
+			RETURNING result_id
+		)
+		UPDATE list_results SET views_count = views_count + 1
+		WHERE id IN (SELECT result_id FROM inserted)`, resultID, visitorID); err != nil {
+		return mapReactionError(err)
+	}
+	return nil
+}
+
 func (r *Repository) CommentExists(ctx context.Context, resultID, commentID uuid.UUID) (bool, error) {
 	var exists bool
 	err := r.queryRow(ctx, `SELECT EXISTS (SELECT 1 FROM list_result_comments WHERE result_id = $1 AND id = $2)`,

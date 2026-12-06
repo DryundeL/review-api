@@ -216,6 +216,24 @@ func (r *ReviewRepository) Unpublish(ctx context.Context, reviewID uuid.UUID) er
 	return nil
 }
 
+func (r *ReviewRepository) InsertGuestView(ctx context.Context, reviewID, visitorID uuid.UUID) error {
+	const query = `
+		WITH inserted AS (
+			INSERT INTO review_guest_views (review_id, visitor_id)
+			VALUES ($1, $2)
+			ON CONFLICT (review_id, visitor_id) DO NOTHING
+			RETURNING review_id
+		)
+		UPDATE reviews
+		SET views_count = views_count + 1
+		WHERE id IN (SELECT review_id FROM inserted)
+	`
+	if err := r.exec(ctx, query, reviewID, visitorID); err != nil {
+		return mapReviewWriteError(err)
+	}
+	return nil
+}
+
 func (r *ReviewRepository) InsertView(ctx context.Context, reviewID, userID uuid.UUID) (bool, error) {
 	const query = `
 		INSERT INTO review_views (review_id, user_id)
@@ -287,7 +305,7 @@ func mapReviewWriteError(err error) error {
 			return contract.FieldError{Field: "mediaObjectType"}
 		case "reviews_author_id_fkey", "review_votes_user_id_fkey", "review_views_user_id_fkey", "review_reports_reporter_id_fkey":
 			return contract.FieldError{Field: "userId"}
-		case "review_votes_review_id_fkey", "review_views_review_id_fkey", "review_reports_review_id_fkey":
+		case "review_votes_review_id_fkey", "review_views_review_id_fkey", "review_guest_views_review_id_fkey", "review_reports_review_id_fkey":
 			return contract.ErrNotFound
 		case "review_reports_reason_code_fkey":
 			return contract.FieldError{Field: "reasonCode"}

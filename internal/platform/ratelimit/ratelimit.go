@@ -32,6 +32,36 @@ func Middleware(rdb *redis.Client, limit int, window time.Duration) echo.Middlew
 	}
 }
 
+// GuestViewsPerHour — общий бюджет гостевых просмотров (обзоры и топы) на IP в час.
+// С запасом на CGNAT мобильных операторов, где за одним IP много людей.
+const GuestViewsPerHour = 300
+
+// GuestViews ограничивает гостевые просмотры по IP. Запросы с Authorization проходят без
+// лимита: их дедуп идёт по user_id. В отличие от Middleware при ошибке Redis запрос
+// отклоняется: X-Visitor-Id подделывается, и без лимита счётчики можно накрутить.
+func GuestViews(rdb *redis.Client) echo.MiddlewareFunc {
+	return Guests(rdb, "views", GuestViewsPerHour, time.Hour)
+}
+
+// Guests ограничивает запросы без Authorization по IP в рамках scope.
+func Guests(rdb *redis.Client, scope string, limit int, window time.Duration) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if c.Request().Header.Get(echo.HeaderAuthorization) != "" {
+				return next(c)
+			}
+			ok, err := Allow(c.Request().Context(), rdb, fmt.Sprintf("rl:guest:%s:%s", scope, c.RealIP()), limit, window)
+			if err != nil {
+				return httperr.New(http.StatusServiceUnavailable, "UNAVAILABLE", "try again later")
+			}
+			if !ok {
+				return httperr.New(http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
+			}
+			return next(c)
+		}
+	}
+}
+
 // Allow засчитывает попытку по ключу и сообщает, укладывается ли она в limit за window.
 // Ошибку Redis вызывающий код обрабатывает сам.
 func Allow(ctx context.Context, rdb *redis.Client, key string, limit int, window time.Duration) (bool, error) {

@@ -71,6 +71,23 @@ func (h *ReactionHandler) View(ctx context.Context, resultID, userID uuid.UUID) 
 	return nil
 }
 
+// ViewAsGuest counts the first view of a guest visitor, on the same open results as View.
+func (h *ReactionHandler) ViewAsGuest(ctx context.Context, resultID, visitorID uuid.UUID) error {
+	if err := h.ready(visitorID); err != nil {
+		return err
+	}
+	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if _, err := h.repo.LockOpenResult(txCtx, resultID, false); err != nil {
+			return err
+		}
+		return h.repo.InsertGuestView(txCtx, resultID, visitorID)
+	})
+	if err != nil {
+		return fmt.Errorf("view list result as guest: %w", err)
+	}
+	return nil
+}
+
 // Comment adds a comment or, with parentID, a reply to a comment of the same result.
 func (h *ReactionHandler) Comment(ctx context.Context, resultID, authorID uuid.UUID, parentID *uuid.UUID, body string) (ports.Comment, error) {
 	if err := h.ready(authorID); err != nil {

@@ -112,6 +112,8 @@ type ReactionWriter interface {
 	UpsertVote(ctx context.Context, resultID, userID uuid.UUID, isLike bool) error
 	// InsertView records the first view of the user; later views change nothing.
 	InsertView(ctx context.Context, resultID, userID uuid.UUID) error
+	// InsertGuestView records the first view of a guest visitor; later views change nothing.
+	InsertGuestView(ctx context.Context, resultID, visitorID uuid.UUID) error
 	// CommentExists reports whether the comment belongs to the result.
 	CommentExists(ctx context.Context, resultID, commentID uuid.UUID) (bool, error)
 	InsertComment(ctx context.Context, c domain.Comment) error

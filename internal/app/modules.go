@@ -71,6 +71,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 	admin := httpserver.AdminToken(cfg.App.AdminToken)
 	reviewsMod := reviews.New(reviews.Dependencies{
 		Pool:                pool,
+		Redis:               rdb,
 		Admin:               admin,
 		Auth:                authMod.Middlewares.Bearer,
 		Users:               usersMod,

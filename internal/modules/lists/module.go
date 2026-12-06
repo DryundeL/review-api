@@ -80,6 +80,7 @@ type Module struct {
 	auth           echo.MiddlewareFunc
 	admin          echo.MiddlewareFunc
 	reportLimiter  reportLimiter
+	guestViews     echo.MiddlewareFunc
 }
 
 func New(deps Dependencies) *Module {
@@ -106,6 +107,7 @@ func New(deps Dependencies) *Module {
 		auth:           deps.Auth,
 		admin:          deps.Admin,
 		reportLimiter:  reportLimiter{rdb: deps.Redis, limit: reportsPerHour(deps.ReportsPerHour)},
+		guestViews:     ratelimit.GuestViews(deps.Redis),
 	}
 }
 
@@ -119,7 +121,7 @@ func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) 
 		Reactions: m.reactions, Comments: m.comments,
 		Users: m.users, ReportLimiter: m.reportLimiter,
 	})
-	listshttp.Register(g, h, m.admin, m.auth, profileAccess)
+	listshttp.Register(g, h, m.admin, m.auth, m.guestViews, profileAccess)
 }
 
 func reportsPerHour(n int) int {

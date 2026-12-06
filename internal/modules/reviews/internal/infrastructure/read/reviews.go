@@ -52,7 +52,7 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 			` + mediaObjectSelectSQL + `, r.title, r.rating, r.status, r.body,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
-			(SELECT COUNT(*) FROM review_views v WHERE v.review_id = r.id) AS views_count,
+			r.views_count,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
 		` + catalogJoinSQL + `
@@ -111,7 +111,7 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontrac
 			`+spoilersExistSQL+`, (FALSE) AS has_unpublished_changes,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
-			(SELECT COUNT(*) FROM review_views v WHERE v.review_id = r.id) AS views_count,
+			r.views_count,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
 		`+catalogJoinSQL+`
@@ -142,7 +142,7 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 			`+mediaObjectSelectSQL+`, `+content+`,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
-			(SELECT COUNT(*) FROM review_views v WHERE v.review_id = r.id) AS views_count,
+			r.views_count,
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = $2) AS viewer_is_like
 		FROM reviews r
 		`+catalogJoinSQL+`

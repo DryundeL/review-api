@@ -1,0 +1,69 @@
+package library
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/labstack/echo/v4"
+
+	"review-api/internal/modules/library/internal/application/command"
+	"review-api/internal/modules/library/internal/application/consumer"
+	"review-api/internal/modules/library/internal/application/query"
+	libraryhttp "review-api/internal/modules/library/internal/delivery/http"
+	"review-api/internal/modules/library/internal/infrastructure/read"
+	"review-api/internal/modules/library/internal/infrastructure/write"
+	reviewscontract "review-api/internal/modules/reviews/contract"
+	"review-api/internal/platform/eventbus"
+)
+
+type UserResolver interface {
+	UserID(ctx context.Context, telegramID int64) (uuid.UUID, error)
+}
+
+type Dependencies struct {
+	Pool  *pgxpool.Pool
+	Auth  echo.MiddlewareFunc
+	Users UserResolver
+}
+
+// Module owns user_completions: works a user has read, watched or played.
+type Module struct {
+	mark      *command.MarkHandler
+	unmark    *command.UnmarkHandler
+	status    *query.StatusHandler
+	list      *query.ListHandler
+	published *consumer.PublishedHandler
+	users     UserResolver
+	auth      echo.MiddlewareFunc
+}
+
+func New(deps Dependencies) *Module {
+	writer := write.NewRepository(deps.Pool)
+	reader := read.NewRepository(deps.Pool)
+	mark := command.NewMarkHandler(writer)
+	return &Module{
+		mark:      mark,
+		unmark:    command.NewUnmarkHandler(writer),
+		status:    query.NewStatusHandler(reader),
+		list:      query.NewListHandler(reader),
+		published: consumer.NewPublishedHandler(mark),
+		users:     deps.Users,
+		auth:      deps.Auth,
+	}
+}
+
+func (m *Module) Name() string { return "library" }
+
+func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) {
+	libraryhttp.Register(g, libraryhttp.NewHandler(libraryhttp.HandlerDeps{
+		Mark: m.mark, Unmark: m.unmark, Status: m.status, List: m.list, Users: m.users,
+	}), m.auth, profileAccess)
+}
+
+func (m *Module) RegisterConsumers(d *eventbus.Dispatcher) {
+	if m == nil || d == nil {
+		return
+	}
+	d.Subscribe(reviewscontract.EventPublished, m.published.Handle)
+}

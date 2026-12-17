@@ -10,6 +10,7 @@ import (
 
 	"review-api/internal/app/bot"
 	"review-api/internal/modules/gamification"
+	"review-api/internal/modules/library"
 	"review-api/internal/modules/media"
 	"review-api/internal/modules/notifications"
 	"review-api/internal/modules/reviews"
@@ -71,6 +72,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 	dispatcher := eventbus.NewDispatcher()
 	notifMod.RegisterConsumers(dispatcher)
 	gamificationMod.RegisterConsumers(dispatcher)
+	library.New(library.Dependencies{Pool: pool, Users: usersMod}).RegisterConsumers(dispatcher)
 	bus := eventbus.Fanout{Pubs: []eventbus.Publisher{
 		eventbus.LoggingPublisher{Log: log},
 		dispatcher,

@@ -11,6 +11,7 @@ import (
 	catalogmodule "review-api/internal/modules/catalog"
 	feedmodule "review-api/internal/modules/feed"
 	gamificationmodule "review-api/internal/modules/gamification"
+	librarymodule "review-api/internal/modules/library"
 	listsmodule "review-api/internal/modules/lists"
 	mediamodule "review-api/internal/modules/media"
 	notificationsmodule "review-api/internal/modules/notifications"
@@ -36,6 +37,7 @@ type APIModules struct {
 	Gamification  *gamificationmodule.Module
 	Media         *mediamodule.Module
 	Lists         *listsmodule.Module
+	Library       *librarymodule.Module
 }
 
 type APIOptions struct {
@@ -91,5 +93,8 @@ func SetupAPIRoutes(e *echo.Echo, modules APIModules, opts APIOptions) {
 	}
 	if modules.Lists != nil {
 		modules.Lists.RegisterHTTP(v1, profileAccess)
+	}
+	if modules.Library != nil {
+		modules.Library.RegisterHTTP(v1, profileAccess)
 	}
 }

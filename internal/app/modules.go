@@ -13,6 +13,7 @@ import (
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/feed"
 	"review-api/internal/modules/gamification"
+	"review-api/internal/modules/library"
 	"review-api/internal/modules/lists"
 	"review-api/internal/modules/media"
 	"review-api/internal/modules/notifications"
@@ -41,6 +42,7 @@ type Modules struct {
 	Gamification  *gamification.Module
 	Media         *media.Module
 	Lists         *lists.Module
+	Library       *library.Module
 }
 
 func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modules {
@@ -146,6 +148,11 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Sitemap:       sitemap.New(sitemap.Dependencies{Pool: pool}),
 		Notifications: notificationsMod, Gamification: gamificationMod,
 		Media: mediaMod, Lists: listsMod,
+		Library: library.New(library.Dependencies{
+			Pool:  pool,
+			Auth:  authMod.Middlewares.Bearer,
+			Users: usersMod,
+		}),
 	}
 }
 

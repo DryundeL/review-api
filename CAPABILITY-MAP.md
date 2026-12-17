@@ -23,6 +23,7 @@ Telegram Mini App для обзоров цифровых тайтлов. Сна�
 | search | BC | Read-side поиск: trends-табы (media / authors / types) + общий текстовый поиск (`@username`, название обзора, media object) | reviews, catalog, social, users |
 | gamification | BC | Очки + Steam-lite магазин косметики (`shop_items`, inventory, equipped keys) + achievements (справочник, прогресс %, unlock + reward points). Consumers `review.published` / `review.voted` / `user.followed` | reviews, users, social |
 | lists | BC | Топы и подборки (SPEC-lists): шаблоны (`list_templates` + элементы и тиры), неизменяемые снапшоты версий (`list_template_versions`), результаты (`list_results`, `list_result_entries`), жалобы (`list_reports`) и модерация администратором. Форматы `tiers` / `ranked` / `collection` | reviews (типы, причины жалоб), catalog, media, users |
+| library | BC | Отметки «прочитал / посмотрел / сыграл» (`user_completions`) и вкладка профиля с ними. Consumer `review.published` отмечает произведение автору | catalog (ключи типов), reviews (событие), users |
 | notifications | BC | Пуши в Telegram. Скелет сразу, хендлеры после ядра | users, social, reviews |
 
 `cmd/bot` — процесс, не BC. `cmd/api`, `cmd/worker`, `cmd/migrator` — процессы.
@@ -30,7 +31,7 @@ Telegram Mini App для обзоров цифровых тайтлов. Сна�
 ## Порядок сборки
 
 ```
-platform → auth → users, media → catalog → reviews → lists, social → feed, search, gamification → notifications
+platform → auth → users, media → catalog → reviews → lists, social, library → feed, search, gamification → notifications
 ```
 
 Циклов нет. `auth` не импортирует `users`: кладёт `TelegramIdentity` в context через `auth/contract`. `users` читает контракт и делает EnsureUser в своём middleware, который вешает composition root.
@@ -39,7 +40,7 @@ platform → auth → users, media → catalog → reviews → lists, social →
 
 | Событие | Продюсер | Консьюмеры |
 |---|---|---|
-| `review.published` | reviews | feed, gamification, users (popularity), notifications |
+| `review.published` | reviews | feed, gamification, users (popularity), notifications, library |
 | `review.unpublished` | reviews | — (позже notifications; feed/search читают `status`) |
 | `review.voted` | reviews | feed, users, notifications, gamification |
 | `review.viewed` | reviews | feed (батч, не каждый хит) |

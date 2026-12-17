@@ -30,10 +30,10 @@ func (r *Repository) Save(ctx context.Context, item domain.MediaObject) error {
 	// table comes from the constant map above, never from input.
 	insert := fmt.Sprintf(`
 		INSERT INTO %s (
-			id, title, original_title, info, poster_url,
+			id, title, original_title, info, genres, countries, poster_url,
 			external_source, external_id, created_by
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 		)
 	`, table)
 	var original, poster any
@@ -53,12 +53,20 @@ func (r *Repository) Save(ctx context.Context, item domain.MediaObject) error {
 		createdBy = *item.CreatedBy
 	}
 	if err := r.exec(ctx, insert,
-		item.ID, item.Title, original, item.Info, poster,
+		item.ID, item.Title, original, item.Info, nonNil(item.Genres), nonNil(item.Countries), poster,
 		source, externalID, createdBy,
 	); err != nil {
 		return mapWriteError(err)
 	}
 	return nil
+}
+
+// nonNil keeps an empty list from being written as NULL into a NOT NULL array column.
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
 
 func (r *Repository) exec(ctx context.Context, sql string, args ...any) error {

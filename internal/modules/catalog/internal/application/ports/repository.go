@@ -14,6 +14,8 @@ type MediaObject struct {
 	Title          string
 	OriginalTitle  string
 	Type           string
+	Genres         []string
+	Countries      []string
 	Info           domain.Info
 	PosterURL      string
 	ExternalSource string

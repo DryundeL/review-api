@@ -33,7 +33,7 @@ func (r *Repository) Get(ctx context.Context, key contract.Key) (ports.MediaObje
 	}
 	// table comes from the constant map, never from input.
 	query := fmt.Sprintf(`
-		SELECT id, title, original_title, $2::text AS type, info, poster_url,
+		SELECT id, title, original_title, $2::text AS type, info, genres, countries, poster_url,
 			external_source, external_id, created_by
 		FROM %s
 		WHERE id = $1
@@ -67,7 +67,7 @@ func (r *Repository) Search(ctx context.Context, text, typeCode string, limit in
 		args = append(args, typeCode)
 	}
 	query := fmt.Sprintf(`
-		SELECT id, title, original_title, %s AS type, info, poster_url,
+		SELECT id, title, original_title, %s AS type, info, genres, countries, poster_url,
 			external_source, external_id, created_by
 		FROM %s
 		WHERE ($1::text = '' OR title ILIKE '%%' || $1 || '%%' ESCAPE '\'
@@ -99,7 +99,7 @@ func scanItem(row pgx.Row) (ports.MediaObject, error) {
 	var original, poster, source, externalID *string
 	var createdBy *uuid.UUID
 	err := row.Scan(
-		&item.ID, &item.Title, &original, &item.Type, &item.Info, &poster,
+		&item.ID, &item.Title, &original, &item.Type, &item.Info, &item.Genres, &item.Countries, &poster,
 		&source, &externalID, &createdBy,
 	)
 	if err != nil {

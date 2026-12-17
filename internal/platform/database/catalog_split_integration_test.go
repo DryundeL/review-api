@@ -151,7 +151,7 @@ func TestCatalogSplitMovesData(t *testing.T) {
 
 	before := func(typeCode string) string {
 		var s string
-		q := `SELECT COALESCE(string_agg(row(id, title, original_title, info::text, poster_url, external_source, external_id, created_by, created_at, updated_at)::text, '|' ORDER BY id), '') FROM media_objects WHERE type = $1`
+		q := `SELECT COALESCE(string_agg(row(id, title, original_title, info::jsonb::text, poster_url, external_source, external_id, created_by, created_at, updated_at)::text, '|' ORDER BY id), '') FROM media_objects WHERE type = $1`
 		if err := h.pool.QueryRow(ctx, q, typeCode).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,10 @@ func TestCatalogSplitMovesData(t *testing.T) {
 	}
 	after := func(table string) string {
 		var s string
-		q := `SELECT COALESCE(string_agg(row(id, title, original_title, info::text, poster_url, external_source, external_id, created_by, created_at, updated_at)::text, '|' ORDER BY id), '') FROM ` + table
+		// Later migrations move info.genre into genres; fold it back to compare with media_objects.
+		q := `SELECT COALESCE(string_agg(row(id, title, original_title,
+			(info || CASE WHEN cardinality(genres) > 0 THEN jsonb_build_object('genre', genres[1]) ELSE '{}'::jsonb END)::text,
+			poster_url, external_source, external_id, created_by, created_at, updated_at)::text, '|' ORDER BY id), '') FROM ` + table
 		if err := h.pool.QueryRow(ctx, q).Scan(&s); err != nil {
 			t.Fatal(err)
 		}

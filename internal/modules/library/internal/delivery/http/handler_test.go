@@ -84,6 +84,10 @@ func (f listFake) Handle(ctx context.Context, u uuid.UUID, typeCode string, limi
 }
 
 func newServer(app *fakeApp, authed bool) *echo.Echo {
+	return newServerWithAccess(app, authed, func(next echo.HandlerFunc) echo.HandlerFunc { return next })
+}
+
+func newServerWithAccess(app *fakeApp, authed bool, access echo.MiddlewareFunc) *echo.Echo {
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
 	auth := func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -97,7 +101,7 @@ func newServer(app *fakeApp, authed bool) *echo.Echo {
 		}
 	}
 	h := NewHandler(HandlerDeps{Mark: markFake{app}, Unmark: unmarkFake{app}, Status: statusFake{app}, List: listFake{app}, Users: fakeUsers{}})
-	Register(e.Group("/v1"), h, auth, func(next echo.HandlerFunc) echo.HandlerFunc { return next })
+	Register(e.Group("/v1"), h, auth, access)
 	return e
 }
 
@@ -208,5 +212,16 @@ func TestOwnCompletionsUsesCaller(t *testing.T) {
 	app := &fakeApp{}
 	if rec := do(newServer(app, true), http.MethodGet, "/v1/profile/completions", true); rec.Code != http.StatusOK || app.user != viewer {
 		t.Fatalf("status %d user %s", rec.Code, app.user)
+	}
+}
+
+func TestHiddenProfileCompletionsAreNotListed(t *testing.T) {
+	app := &fakeApp{}
+	deny := func(echo.HandlerFunc) echo.HandlerFunc {
+		return func(echo.Context) error { return echo.NewHTTPError(http.StatusNotFound) }
+	}
+	rec := do(newServerWithAccess(app, false, deny), http.MethodGet, "/v1/profiles/33333333-3333-3333-3333-333333333333/completions", false)
+	if rec.Code != http.StatusNotFound || app.user != uuid.Nil {
+		t.Fatalf("status %d, list called for %s", rec.Code, app.user)
 	}
 }

@@ -47,8 +47,8 @@ func TestUserCompletionsBackfillPublishedReviews(t *testing.T) {
 	ctx := context.Background()
 	author := testdb.User(t, pool, 1)
 	published, draft := testdb.Movie(t, pool, "Published"), testdb.Movie(t, pool, "Draft")
-	testdb.Exec(t, pool, `INSERT INTO reviews (id, author_id, reviewable_type, reviewable_id, title, rating, status, created_at)
-		VALUES ($1, $2, 'movie', $3, 'R', 8, 'published', '2026-01-02T00:00:00Z'), ($4, $2, 'movie', $5, 'R', 8, 'draft', NOW())`,
+	testdb.Exec(t, pool, `INSERT INTO reviews (id, author_id, reviewable_type, reviewable_id, title, rating, status, created_at, published_at)
+		VALUES ($1, $2, 'movie', $3, 'R', 8, 'published', '2025-12-30T00:00:00Z', '2026-01-02T00:00:00Z'), ($4, $2, 'movie', $5, 'R', 8, 'draft', NOW(), NULL)`,
 		uuid.New(), author, published, uuid.New(), draft)
 	testdb.Migrate(t, pool, 0)
 	rows, err := pool.Query(ctx, `SELECT reviewable_id, created_at::date::text FROM user_completions WHERE user_id = $1`, author)

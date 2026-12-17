@@ -40,7 +40,7 @@ so a profile shows taste beyond the reviews a person bothered to write.
   `user_id` FK to `users` ON DELETE CASCADE. Work reference checked by the existing
   `catalog_reviewable_check` trigger; deleting a work deletes its completions (new AFTER DELETE
   trigger per catalog table).
-- Backfill from published reviews (`created_at` of the review).
+- Backfill from published reviews (`published_at`, falling back to `created_at`).
 - API:
   - `PUT /media-objects/:type/:id/completion` → 200 `{completed: true, completedAt}`.
   - `DELETE /media-objects/:type/:id/completion` → 204.
@@ -48,7 +48,7 @@ so a profile shows taste beyond the reviews a person bothered to write.
   - `GET /profiles/:id/completions?type=&limit=&offset=` behind `ProfileAccess`.
   - `GET /profile/completions` for the caller.
   - List response: `{items: [{mediaObject: {id, type, title, originalTitle, posterUrl}, completedAt}], total}`.
-- Consumer of `review.published`: `INSERT ... ON CONFLICT DO NOTHING`.
+- Consumer of `review.published`: same idempotent upsert as PUT (keeps the first `created_at`).
   The event fires only on draft→published, so editing a public review does not re-mark;
   unpublishing and republishing after a manual unmark does re-mark (accepted).
 - Pagination limit/offset like other profile tabs (limit ≤ 50, offset ≤ 10 000).

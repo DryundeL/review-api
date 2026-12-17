@@ -56,7 +56,7 @@ CREATE TRIGGER games_drop_completions AFTER DELETE ON games
 
 -- A published review means the author completed the work.
 INSERT INTO user_completions (user_id, reviewable_type, reviewable_id, created_at)
-SELECT author_id, reviewable_type, reviewable_id, created_at FROM reviews WHERE status = 'published'
+SELECT author_id, reviewable_type, reviewable_id, COALESCE(published_at, created_at) FROM reviews WHERE status = 'published'
 ON CONFLICT DO NOTHING;
 
 -- +goose Down

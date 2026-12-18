@@ -89,6 +89,8 @@ func toPort(item domain.MediaObject) ports.MediaObject {
 		Title:          item.Title,
 		OriginalTitle:  item.OriginalTitle,
 		Type:           item.Type,
+		Genres:         item.Genres,
+		Countries:      item.Countries,
 		Info:           item.Info,
 		PosterURL:      item.PosterURL,
 		ExternalSource: item.ExternalSource,

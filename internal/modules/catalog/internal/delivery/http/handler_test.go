@@ -259,3 +259,63 @@ func TestGetIncludesRating(t *testing.T) {
 		}
 	}
 }
+
+func TestImportDetails(t *testing.T) {
+	for _, tc := range []struct {
+		name, contentType, body string
+		status                  int
+		field                   string
+	}{
+		{"json game", "application/json", `{"items":[{"title":"Elden Ring","type":"game","genres":["Action RPG","Souls-like"],"countries":["jp"],
+			"info":{"releaseStatus":"completed","releaseDate":"2022-02-25","platforms":["pc","ps5"],"developers":["FromSoftware"],
+			"links":[{"kind":"steam","url":"https://store.steampowered.com/app/1245620/"}]}}]}`, 201, ""},
+		{"csv lists", "text/csv", "title,type,release_status,genres,countries\nElden Ring,game,completed,Action RPG|Souls-like,jp\n", 201, ""},
+		{"detail of another type", "application/json", `{"items":[{"title":"Matrix","type":"movie","info":{"releaseStatus":"completed","platforms":["pc"]}}]}`, 422, "platforms"},
+		{"store on foreign host", "application/json", `{"items":[{"title":"Elden Ring","type":"game","info":{"releaseStatus":"completed",
+			"links":[{"kind":"steam","url":"https://steam.example.com/app/1"}]}}]}`, 422, "links"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(command.NewImportMediaObjectsHandler(memWriter{}, memTx{}, memTypes{}, memPublisher{}), nil, nil)
+			e := echo.New()
+			e.HTTPErrorHandler = httpserver.ErrorHandler
+			e.POST("/import", h.Import)
+			req := httptest.NewRequest(http.MethodPost, "/import", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", tc.contentType)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if tc.status != http.StatusCreated {
+				var body struct {
+					Error struct {
+						Details map[string]any `json:"details"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error.Details["field"] != tc.field {
+					t.Fatalf("body=%s", rec.Body.String())
+				}
+				return
+			}
+			var body importResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			item := body.Items[0]
+			if strings.Join(item.Genres, ",") != "Action RPG,Souls-like" || strings.Join(item.Countries, ",") != "JP" || item.Info.Genre != "Action RPG" {
+				t.Fatalf("item=%+v", item)
+			}
+		})
+	}
+}
+
+func TestResponseListsAreArrays(t *testing.T) {
+	out := itemResponse(ports.MediaObject{ID: uuid.New(), Title: "T", Type: "movie"}, i18n.RU)
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"genres":[]`) || !strings.Contains(string(raw), `"countries":[]`) {
+		t.Fatalf("json=%s", raw)
+	}
+}

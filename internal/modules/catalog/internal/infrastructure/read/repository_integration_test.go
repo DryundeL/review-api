@@ -56,14 +56,15 @@ func newPool(t *testing.T) *pgxpool.Pool {
 	for _, code := range contract.Types() {
 		table, _ := infrastructure.Table(code)
 		_, err := pool.Exec(ctx, fmt.Sprintf(`CREATE TABLE %[1]s (
- id UUID PRIMARY KEY,title TEXT NOT NULL,original_title TEXT,info JSON NOT NULL,
+ id UUID PRIMARY KEY,title TEXT NOT NULL,original_title TEXT,info JSONB NOT NULL,
+ genres TEXT[] NOT NULL DEFAULT '{}',countries TEXT[] NOT NULL DEFAULT '{}',
  poster_url TEXT,external_source TEXT,external_id TEXT,created_by UUID,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX %[1]s_external_uidx ON %[1]s (external_source, external_id) WHERE external_source IS NOT NULL`, table))
 		if err != nil {
 			t.Fatal(err)
 		}
-		selects = append(selects, fmt.Sprintf(`SELECT '%s'::TEXT AS type, id, title, original_title, info, poster_url, external_source, external_id, created_by, created_at FROM %s`, code, table))
+		selects = append(selects, fmt.Sprintf(`SELECT '%s'::TEXT AS type, id, title, original_title, info, poster_url, external_source, external_id, created_by, created_at, genres, countries FROM %s`, code, table))
 	}
 	if _, err := pool.Exec(ctx, "CREATE VIEW catalog_items AS "+strings.Join(selects, " UNION ALL ")); err != nil {
 		t.Fatal(err)
@@ -167,11 +168,52 @@ func TestInfoRoundTripIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Info.Genre != "sci-fi" || got.Info.ReleaseYear == nil || *got.Info.ReleaseYear != 1999 || got.Info.ReleaseStatus != "completed" {
+	if len(got.Genres) != 1 || got.Genres[0] != "sci-fi" || got.Info.Genre != "" || got.Info.ReleaseYear == nil || *got.Info.ReleaseYear != 1999 || got.Info.ReleaseStatus != "completed" {
 		t.Fatalf("info=%+v", got.Info)
 	}
 	items, err := repo.Search(ctx, "Matrix", "movie", 20)
 	if err != nil || len(items) != 1 || items[0].Info.ReleaseStatus != "completed" {
 		t.Fatalf("items=%+v err=%v", items, err)
+	}
+}
+
+func TestDetailsRoundTripIntegration(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	item, err := domain.NewImported(domain.Draft{
+		Title: "Elden Ring", Type: "game", Genres: []string{"Action RPG"}, Countries: []string{"JP"},
+		Info: &domain.Info{
+			ReleaseStatus: "completed", ReleaseDate: "2022-02-25", Description: "Line one\nline two",
+			Platforms: []string{"pc", "ps5"}, Developers: []string{"FromSoftware"}, EarlyAccess: true,
+			Links: []domain.Link{{Kind: "steam", URL: "https://store.steampowered.com/app/1245620/"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalogwrite.NewRepository(pool).Save(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	got, err := catalogread.NewRepository(pool).Get(ctx, contract.Key{Type: "game", ID: item.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got.Genres, ",") != "Action RPG" || strings.Join(got.Countries, ",") != "JP" {
+		t.Fatalf("genres=%v countries=%v", got.Genres, got.Countries)
+	}
+	info := got.Info
+	if info.ReleaseDate != "2022-02-25" || *info.ReleaseYear != 2022 || info.Description != "Line one\nline two" ||
+		strings.Join(info.Platforms, ",") != "pc,ps5" || !info.EarlyAccess || len(info.Links) != 1 || info.Links[0].Kind != "steam" {
+		t.Fatalf("info=%+v", info)
+	}
+
+	// A title imported without lists reads back empty lists, not NULL.
+	bare := newItem(t, "movie", "Bare")
+	if err := catalogwrite.NewRepository(pool).Save(ctx, bare); err != nil {
+		t.Fatal(err)
+	}
+	got, err = catalogread.NewRepository(pool).Get(ctx, contract.Key{Type: "movie", ID: bare.ID})
+	if err != nil || got.Genres == nil || len(got.Genres) != 0 {
+		t.Fatalf("got=%+v err=%v", got, err)
 	}
 }

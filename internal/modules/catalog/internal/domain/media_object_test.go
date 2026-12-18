@@ -23,7 +23,7 @@ func TestNewImported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if item.Title != "Матрица" || item.OriginalTitle != "The Matrix" || item.Info.Genre != "sci-fi" || item.Type != "movie" || item.PosterURL == "" || item.CreatedBy != nil {
+	if item.Title != "Матрица" || item.OriginalTitle != "The Matrix" || len(item.Genres) != 1 || item.Genres[0] != "sci-fi" || item.Info.Genre != "" || item.Type != "movie" || item.PosterURL == "" || item.CreatedBy != nil {
 		t.Fatalf("item = %+v", item)
 	}
 }
@@ -62,7 +62,7 @@ func TestNewImportedInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if item.Info.Genre != "sci-fi" || *item.Info.ReleaseYear != year || item.Info.ReleaseStatus != "completed" {
+	if len(item.Genres) != 1 || item.Genres[0] != "sci-fi" || *item.Info.ReleaseYear != year || item.Info.ReleaseStatus != "completed" {
 		t.Fatalf("info = %+v", item.Info)
 	}
 	year = 2000

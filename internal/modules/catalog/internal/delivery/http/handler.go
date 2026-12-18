@@ -118,7 +118,7 @@ func parseCSV(r io.Reader) ([]domain.Draft, error) {
 }
 
 type csvCol struct {
-	title, original, typ, genre, year, poster, status, source, externalID, info int
+	title, original, typ, genre, genres, countries, year, poster, status, source, externalID, info int
 }
 
 func csvColumns(header []string) (csvCol, error) {
@@ -137,7 +137,7 @@ func csvColumns(header []string) (csvCol, error) {
 	}
 	col := csvCol{
 		title: idx["title"], typ: idx["type"], status: -1, info: -1,
-		original: -1, genre: -1, year: -1, poster: -1, source: -1, externalID: -1,
+		original: -1, genre: -1, genres: -1, countries: -1, year: -1, poster: -1, source: -1, externalID: -1,
 	}
 	if i, ok := idx["release_status"]; ok {
 		col.status = i
@@ -150,6 +150,12 @@ func csvColumns(header []string) (csvCol, error) {
 	}
 	if i, ok := idx["genre"]; ok {
 		col.genre = i
+	}
+	if i, ok := idx["genres"]; ok {
+		col.genres = i
+	}
+	if i, ok := idx["countries"]; ok {
+		col.countries = i
 	}
 	if i, ok := idx["release_year"]; ok {
 		col.year = i
@@ -182,6 +188,8 @@ func draftFromCSV(rec []string, col csvCol) (domain.Draft, error) {
 		ReleaseStatus:  get(col.status),
 		ExternalSource: get(col.source),
 		ExternalID:     get(col.externalID),
+		Genres:         splitList(get(col.genres)),
+		Countries:      splitList(get(col.countries)),
 	}
 	if col.info >= 0 {
 		if err := json.Unmarshal([]byte(get(col.info)), &draft.Info); err != nil || draft.Info == nil {
@@ -198,6 +206,14 @@ func draftFromCSV(rec []string, col csvCol) (domain.Draft, error) {
 	return draft, nil
 }
 
+// splitList reads a CSV cell holding several values separated by "|".
+func splitList(cell string) []string {
+	if cell == "" {
+		return nil
+	}
+	return strings.Split(cell, "|")
+}
+
 type importJSONBody struct {
 	Items []domain.Draft `json:"items"`
 }
@@ -207,6 +223,8 @@ type itemJSON struct {
 	Title          string      `json:"title"`
 	OriginalTitle  string      `json:"originalTitle,omitempty"`
 	Type           string      `json:"type"`
+	Genres         []string    `json:"genres"`
+	Countries      []string    `json:"countries"`
 	Info           domain.Info `json:"info"`
 	PosterURL      string      `json:"posterUrl,omitempty"`
 	ExternalSource string      `json:"externalSource,omitempty"`
@@ -244,10 +262,16 @@ func itemResponse(item ports.MediaObject, locale i18n.Locale) itemJSON {
 		Title:          i18n.Pick(locale, item.Title, item.OriginalTitle),
 		OriginalTitle:  item.OriginalTitle,
 		Type:           item.Type,
+		Genres:         nonNil(item.Genres),
+		Countries:      nonNil(item.Countries),
 		Info:           item.Info,
 		PosterURL:      item.PosterURL,
 		ExternalSource: item.ExternalSource,
 		ExternalID:     item.ExternalID,
+	}
+	// info.genre is kept for clients written before genres existed.
+	if len(item.Genres) > 0 {
+		out.Info.Genre = item.Genres[0]
 	}
 	if item.CreatedBy != nil {
 		s := item.CreatedBy.String()
@@ -262,6 +286,13 @@ func detailResponse(item ports.MediaObjectDetail, locale i18n.Locale) detailJSON
 		AverageRating: item.Rating.Average,
 		RatingsCount:  item.Rating.Count,
 	}
+}
+
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
 
 func invalid(field string, index int) error {

@@ -71,7 +71,7 @@ func TestTopByMediaIntegration(t *testing.T) {
 	}
 	var genre, status string
 	var year int
-	if err := pool.QueryRow(ctx, `SELECT info->>'genre',(info->>'releaseYear')::int,info->>'releaseStatus' FROM movies WHERE id=$1`, mediaID).Scan(&genre, &year, &status); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT genres[1],(info->>'releaseYear')::int,info->>'releaseStatus' FROM movies WHERE id=$1`, mediaID).Scan(&genre, &year, &status); err != nil {
 		t.Fatal(err)
 	}
 	if genre != "sci-fi" || year != 1999 || status != "completed" {

@@ -43,11 +43,13 @@ type APIModules struct {
 type APIOptions struct {
 	Redis           *redis.Client
 	RateLimitPerMin int
+	// RateLimitExempt lets verified search robots past the per-IP limit; nil exempts nobody.
+	RateLimitExempt ratelimit.Exempt
 }
 
 func SetupAPIRoutes(e *echo.Echo, modules APIModules, opts APIOptions) {
 	v1 := e.Group("/v1")
-	v1.Use(ratelimit.Middleware(opts.Redis, opts.RateLimitPerMin, time.Minute))
+	v1.Use(ratelimit.Middleware(opts.Redis, opts.RateLimitPerMin, time.Minute, opts.RateLimitExempt))
 	v1.Use(i18n.Middleware())
 	if modules.Users != nil && modules.Auth != nil {
 		v1.Use(modules.Users.LocaleMiddleware(modules.Auth.Middlewares.BearerTelegramID))

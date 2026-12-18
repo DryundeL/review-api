@@ -124,3 +124,45 @@ func TestGuestsFailsClosedOnRedisError(t *testing.T) {
 		t.Fatalf("err = %v, want 503", err)
 	}
 }
+
+func TestMiddlewareAsksExemptOnlyOverTheLimit(t *testing.T) {
+	t.Parallel()
+	_, client := newClient(t)
+	var asked []string
+	exempt := func(_ context.Context, ip string) bool {
+		asked = append(asked, ip)
+		return ip == "66.249.66.1"
+	}
+	h := Middleware(client, 1, time.Minute, exempt)(func(c echo.Context) error { return c.NoContent(http.StatusNoContent) })
+	run := func(ip string) error {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set(echo.HeaderXRealIP, ip)
+		return h(echo.New().NewContext(req, httptest.NewRecorder()))
+	}
+	for _, ip := range []string{"66.249.66.1", "203.0.113.9"} {
+		if err := run(ip); err != nil {
+			t.Fatalf("%s first request: %v", ip, err)
+		}
+	}
+	if len(asked) != 0 {
+		t.Fatalf("exempt asked under the limit: %v", asked)
+	}
+	if err := run("66.249.66.1"); err != nil {
+		t.Fatalf("exempt IP was limited: %v", err)
+	}
+	err := run("203.0.113.9")
+	var he *httperr.Error
+	if !errors.As(err, &he) || he.Status != http.StatusTooManyRequests {
+		t.Fatalf("over the limit: %v", err)
+	}
+	if len(asked) != 2 {
+		t.Fatalf("asked = %v", asked)
+	}
+
+	nilExempt := Middleware(client, 1, time.Minute, nil)(func(echo.Context) error { return nil })
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(echo.HeaderXRealIP, "66.249.66.1")
+	if err := nilExempt(echo.New().NewContext(req, httptest.NewRecorder())); !errors.As(err, &he) {
+		t.Fatalf("nil exempt must not let anyone pass: %v", err)
+	}
+}

@@ -12,19 +12,25 @@ import (
 	"review-api/internal/http/httperr"
 )
 
-func Middleware(rdb *redis.Client, limit int, window time.Duration) echo.MiddlewareFunc {
+// Exempt reports whether an IP over the limit may still pass, e.g. a verified search
+// engine robot. It is asked only after the limit is exceeded, so an expensive check
+// (DNS) never runs for ordinary visitors.
+type Exempt func(ctx context.Context, ip string) bool
+
+// Middleware limits requests per IP within window. exempt may be nil.
+func Middleware(rdb *redis.Client, limit int, window time.Duration, exempt Exempt) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			if rdb == nil || limit <= 0 {
 				return next(c)
 			}
 
-			key := fmt.Sprintf("rl:%s", c.RealIP())
-			n, err := hit(c.Request().Context(), rdb, key, window)
+			ip := c.RealIP()
+			n, err := hit(c.Request().Context(), rdb, "rl:"+ip, window)
 			if err != nil {
 				return next(c)
 			}
-			if n > int64(limit) {
+			if n > int64(limit) && (exempt == nil || !exempt(c.Request().Context(), ip)) {
 				return httperr.New(http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
 			}
 			return next(c)

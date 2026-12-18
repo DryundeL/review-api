@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"review-api/internal/http/routes"
 	"review-api/internal/platform/config"
+	"review-api/internal/platform/crawler"
 	"review-api/internal/platform/database"
 	"review-api/internal/platform/httpserver"
 	"review-api/internal/platform/observability"
@@ -87,6 +89,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 	}, routes.APIOptions{
 		Redis:           rdb,
 		RateLimitPerMin: cfg.App.RateLimitPerMin,
+		RateLimitExempt: crawler.NewVerifier(net.DefaultResolver).IsSearchBot,
 	})
 
 	return &App{

@@ -255,3 +255,40 @@ func TestEveryTypeHasKind(t *testing.T) {
 		t.Errorf("typeKinds has %d entries, contract has %d types", len(typeKinds), len(contract.Types()))
 	}
 }
+
+func TestEnglishText(t *testing.T) {
+	t.Parallel()
+	item, err := importInfo(t, "movie", Info{
+		Description: "Описание",
+		Directors:   []string{"Хаяо Миядзаки"},
+		Studios:     []string{"Studio Ghibli"},
+		En:          &InfoText{Description: " Description\r\n", Directors: []string{" Hayao Miyazaki ", "hayao miyazaki"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	en := item.Info.English()
+	if en.En != nil || en.Description != "Description" || len(en.Directors) != 1 || en.Directors[0] != "Hayao Miyazaki" {
+		t.Fatalf("english = %+v", en)
+	}
+	if len(en.Studios) != 1 || en.Studios[0] != "Studio Ghibli" {
+		t.Fatalf("studios without an English version must keep the base value: %v", en.Studios)
+	}
+	ru := item.Info.WithoutText()
+	if ru.En != nil || ru.Description != "Описание" || ru.Directors[0] != "Хаяо Миядзаки" {
+		t.Fatalf("base = %+v", ru)
+	}
+	if item.Info.En == nil {
+		t.Fatal("localizing must not change the stored info")
+	}
+
+	empty, err := importInfo(t, "movie", Info{En: &InfoText{Description: "  "}})
+	if err != nil || empty.Info.En != nil {
+		t.Fatalf("empty English text must be dropped: %+v %v", empty.Info.En, err)
+	}
+
+	_, err = importInfo(t, "movie", Info{En: &InfoText{Authors: []string{"A"}}})
+	wantField(t, err, "en.authors")
+	_, err = importInfo(t, "book", Info{En: &InfoText{Description: strings.Repeat("a", maxDescriptionLen+1)}})
+	wantField(t, err, "en.description")
+}

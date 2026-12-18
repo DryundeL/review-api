@@ -264,7 +264,7 @@ func itemResponse(item ports.MediaObject, locale i18n.Locale) itemJSON {
 		Type:           item.Type,
 		Genres:         nonNil(item.Genres),
 		Countries:      nonNil(item.Countries),
-		Info:           item.Info,
+		Info:           localizedInfo(item.Info, locale),
 		PosterURL:      item.PosterURL,
 		ExternalSource: item.ExternalSource,
 		ExternalID:     item.ExternalID,
@@ -278,6 +278,15 @@ func itemResponse(item ports.MediaObject, locale i18n.Locale) itemJSON {
 		out.CreatedBy = &s
 	}
 	return out
+}
+
+// localizedInfo returns the info in the response language. The English versions are
+// applied for English and never sent as a separate object.
+func localizedInfo(info domain.Info, locale i18n.Locale) domain.Info {
+	if locale == i18n.EN {
+		return info.English()
+	}
+	return info.WithoutText()
 }
 
 func detailResponse(item ports.MediaObjectDetail, locale i18n.Locale) detailJSON {

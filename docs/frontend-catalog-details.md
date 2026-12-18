@@ -10,6 +10,7 @@
 4. **Описание.** `info.description` — обычный текст с переносами строк `\n`. Выводите его как текст (`textContent`, `white-space: pre-line`), не как HTML.
 5. **Ссылки.** Ссылки из `info.links` рендерьте с `target="_blank" rel="noopener noreferrer nofollow"`. Иконку и подпись выбирайте по `kind`.
 6. **Год и дата.** Если есть `info.releaseDate`, `info.releaseYear` всегда равен году этой даты.
+7. **Язык.** Описание, имена людей и компаний и название серии приходят на языке из `Accept-Language`, как и `title`. Для `en` сервер подставляет английскую версию, если она есть, иначе русскую. Отдельно английская версия в ответе не приходит.
 
 Затронуты `GET /v1/media-objects`, `GET /v1/media-objects/:type/:id` и ответ импорта. Объект `mediaObject` в обзорах, ленте и поиске не изменился.
 
@@ -21,6 +22,8 @@
 
 - Все типы, кроме игр: `action`, `adventure`, `comedy`, `drama`, `romance`, `fantasy`, `sci-fi`, `horror`, `thriller`, `mystery`, `crime`, `historical`, `war`, `western`, `family`, `music`, `sports`, `biography`, `non-fiction`, `slice of life`, `psychological`, `supernatural`, `superhero`, `martial arts`, `school`, `isekai`, `mecha`, `erotic`, `lgbtq`.
 - Игры: `action`, `adventure`, `rpg`, `strategy`, `simulation`, `shooter`, `platformer`, `puzzle`, `racing`, `sports`, `fighting`, `horror`, `survival`, `roguelike`, `visual novel`, `casual`, `mmo`, `indie`.
+
+Миграция 00048 добавляет английские версии: описания из английской Википедии, AniList и OpenLibrary, имена людей и компаний латиницей из Shikimori и Wikidata. Английских описаний меньше, чем русских, поэтому у части произведений на английском приходит русский текст.
 
 Первым в `genres` идёт основной жанр. Импорт пока не ограничивает жанры этим списком, поэтому неизвестный код показывайте как есть.
 
@@ -112,6 +115,7 @@
 
 - **JSON.** Рядом с `title` и `type` можно передать `genres` и `countries`. Детали передаются в `info`. Старая форма с плоскими полями `genre`, `releaseYear` и `releaseStatus` по-прежнему работает, но её нельзя совмещать с `info`. Жанр из `genre` или `info.genre` добавляется первым в `genres`.
 - **CSV.** Добавлены колонки `genres` и `countries`, значения внутри ячейки разделяются символом `|`: `Action RPG|Souls-like`. Детали передаются JSON-строкой в колонке `info`, как раньше.
+- **Английская версия.** В `info.en` можно передать английские версии полей `description`, `seriesName` и списков людей и компаний (`authors`, `directors`, `cast`, `studios`, `developers` и т.д.). Правила те же, что у основных полей. Ошибка в них приходит с префиксом: `en.description`, `en.cast`.
 - **Ограничения.** До 10 жанров и до 10 стран. В каждом списке людей и названий до 20 элементов, в `cast` до 50. Каждое значение — до 200 символов. Повторы, в том числе отличающиеся только регистром, удаляются. Тело запроса — не больше 8 МБ.
 
 Ошибки валидации приходят в прежнем формате: 422 `VALIDATION_ERROR`, в `details.field` указано имя поля (`platforms`, `links`, `isbn13` и т.д.), в `details.index` — номер строки. Поле, которое не относится к типу произведения (например, `platforms` у фильма), тоже даёт 422 с именем этого поля. Если `releaseDate` и `releaseYear` указывают на разные годы, ошибка приходит в поле `releaseYear`; если `endDate` раньше `releaseDate` — в поле `endDate`.

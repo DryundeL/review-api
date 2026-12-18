@@ -319,3 +319,19 @@ func TestResponseListsAreArrays(t *testing.T) {
 		t.Fatalf("json=%s", raw)
 	}
 }
+
+func TestInfoFollowsLocale(t *testing.T) {
+	item := ports.MediaObject{ID: uuid.New(), Title: "T", Type: "movie", Info: domain.Info{
+		ReleaseStatus: "completed",
+		Description:   "Описание",
+		Cast:          []string{"Актёр"},
+		En:            &domain.InfoText{Description: "Description"},
+	}}
+	ru, en := itemResponse(item, i18n.RU), itemResponse(item, i18n.EN)
+	if ru.Info.Description != "Описание" || ru.Info.En != nil {
+		t.Fatalf("ru info = %+v", ru.Info)
+	}
+	if en.Info.Description != "Description" || en.Info.Cast[0] != "Актёр" || en.Info.En != nil {
+		t.Fatalf("en info = %+v", en.Info)
+	}
+}

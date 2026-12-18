@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -109,6 +110,65 @@ type Info struct {
 	Platforms   []string `json:"platforms,omitempty"`  // game
 	GameModes   []string `json:"gameModes,omitempty"`  // game
 	EarlyAccess bool     `json:"earlyAccess,omitempty"`
+
+	// En holds English versions of the text fields above. The base values are Russian,
+	// like titles; English responses use En where it is set.
+	En *InfoText `json:"en,omitempty"`
+}
+
+// InfoText is the language-dependent part of Info: descriptions and the names of people,
+// companies and series. Each field follows the rules of the Info field with the same name.
+type InfoText struct {
+	Description  string   `json:"description,omitempty"`
+	SeriesName   string   `json:"seriesName,omitempty"`
+	Authors      []string `json:"authors,omitempty"`
+	Artists      []string `json:"artists,omitempty"`
+	Illustrators []string `json:"illustrators,omitempty"`
+	Translators  []string `json:"translators,omitempty"`
+	Publishers   []string `json:"publishers,omitempty"`
+	Creators     []string `json:"creators,omitempty"`
+	Directors    []string `json:"directors,omitempty"`
+	Writers      []string `json:"writers,omitempty"`
+	Cast         []string `json:"cast,omitempty"`
+	Studios      []string `json:"studios,omitempty"`
+	Networks     []string `json:"networks,omitempty"`
+	Developers   []string `json:"developers,omitempty"`
+}
+
+// WithoutText drops the English versions; Russian responses use the base values.
+func (i Info) WithoutText() Info {
+	i.En = nil
+	return i
+}
+
+// English returns the info with English versions in place of the base values that have
+// one. Fields without an English version keep the base value.
+func (i Info) English() Info {
+	en := i.En
+	i.En = nil
+	if en == nil {
+		return i
+	}
+	if en.Description != "" {
+		i.Description = en.Description
+	}
+	if en.SeriesName != "" {
+		i.SeriesName = en.SeriesName
+	}
+	for _, f := range []struct {
+		dst *[]string
+		src []string
+	}{
+		{&i.Authors, en.Authors}, {&i.Artists, en.Artists}, {&i.Illustrators, en.Illustrators},
+		{&i.Translators, en.Translators}, {&i.Publishers, en.Publishers}, {&i.Creators, en.Creators},
+		{&i.Directors, en.Directors}, {&i.Writers, en.Writers}, {&i.Cast, en.Cast},
+		{&i.Studios, en.Studios}, {&i.Networks, en.Networks}, {&i.Developers, en.Developers},
+	} {
+		if len(f.src) > 0 {
+			*f.dst = f.src
+		}
+	}
+	return i
 }
 
 // infoParser validates the fields of one Info for one kind; the first error wins.
@@ -211,6 +271,35 @@ func (p *infoParser) date(field string, kinds kind, value string) (string, time.
 	return value, parsed
 }
 
+// infoText validates the English versions with the limits and kinds of the base fields.
+// It returns nil when nothing is set.
+func (p *infoParser) infoText(in InfoText) *InfoText {
+	out := InfoText{
+		SeriesName:   p.text("en.seriesName", kindBook, in.SeriesName, maxNameLen),
+		Authors:      p.names("en.authors", kindPrint|kindNovel|kindBook, in.Authors, maxNames),
+		Artists:      p.names("en.artists", kindPrint, in.Artists, maxNames),
+		Illustrators: p.names("en.illustrators", kindNovel|kindBook, in.Illustrators, maxNames),
+		Translators:  p.names("en.translators", kindPrint|kindNovel|kindBook, in.Translators, maxNames),
+		Publishers:   p.names("en.publishers", kindPrint|kindNovel|kindBook|kindGame, in.Publishers, maxNames),
+		Creators:     p.names("en.creators", kindEpisodic, in.Creators, maxNames),
+		Directors:    p.names("en.directors", kindScreen, in.Directors, maxNames),
+		Writers:      p.names("en.writers", kindScreen, in.Writers, maxNames),
+		Cast:         p.names("en.cast", kindScreen, in.Cast, maxCast),
+		Studios:      p.names("en.studios", kindScreen, in.Studios, maxNames),
+		Networks:     p.names("en.networks", kindEpisodic, in.Networks, maxNames),
+		Developers:   p.names("en.developers", kindGame, in.Developers, maxNames),
+	}
+	description, ok := parseDescription(in.Description)
+	if !ok {
+		p.fail("en.description")
+	}
+	out.Description = description
+	if reflect.ValueOf(out).IsZero() {
+		return nil
+	}
+	return &out
+}
+
 // parseInfo returns a normalized copy of in for the type; it never aliases in.
 func parseInfo(typ string, in Info) (Info, error) {
 	k, ok := typeKinds[typ]
@@ -278,6 +367,9 @@ func parseInfo(typ string, in Info) (Info, error) {
 	out.Platforms = p.enums("platforms", kindGame, in.Platforms, platforms)
 	out.GameModes = p.enums("gameModes", kindGame, in.GameModes, gameModes)
 	out.EarlyAccess = p.allowed("earlyAccess", kindGame, in.EarlyAccess)
+	if in.En != nil {
+		out.En = p.infoText(*in.En)
+	}
 	if p.err != nil {
 		return Info{}, p.err
 	}

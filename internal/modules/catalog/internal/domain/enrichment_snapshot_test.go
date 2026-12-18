@@ -87,3 +87,61 @@ func TestCatalogEnrichmentSnapshotIsValid(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalogEnglishTextSnapshotIsValid guards migration 00048: every patch belongs to a
+// title from the 00047 snapshot and is info.en in the normalized form an import produces.
+func TestCatalogEnglishTextSnapshotIsValid(t *testing.T) {
+	t.Parallel()
+	base, err := migrations.ReadCatalogEnrichment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := make(map[[3]string]struct{}, len(base))
+	for _, p := range base {
+		known[[3]string{p.Type, p.Source, p.ExternalID}] = struct{}{}
+	}
+	patches, err := migrations.ReadCatalogEnglishText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(patches) == 0 {
+		t.Fatal("snapshot is empty")
+	}
+	seen := make(map[[3]string]struct{}, len(patches))
+	for i, p := range patches {
+		key := [3]string{p.Type, p.Source, p.ExternalID}
+		if _, ok := known[key]; !ok {
+			t.Fatalf("patch %d: %v is not in the enrichment snapshot", i, key)
+		}
+		if _, dup := seen[key]; dup {
+			t.Fatalf("patch %d: duplicate %v", i, key)
+		}
+		seen[key] = struct{}{}
+
+		var text InfoText
+		if err := json.Unmarshal(p.En, &text); err != nil {
+			t.Fatalf("patch %d %v: %v", i, key, err)
+		}
+		item, err := NewImported(Draft{Title: "T", Type: p.Type, Info: &Info{ReleaseStatus: "completed", En: &text}})
+		if err != nil {
+			t.Fatalf("patch %d %v: %v", i, key, err)
+		}
+		if item.Info.En == nil {
+			t.Fatalf("patch %d %v: empty English text", i, key)
+		}
+		got, err := json.Marshal(item.Info.En)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want, normalized map[string]any
+		if err := json.Unmarshal(p.En, &want); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(got, &normalized); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(want, normalized) {
+			t.Fatalf("patch %d %v: English text not normalized\n got %s\nwant %s", i, key, got, p.En)
+		}
+	}
+}

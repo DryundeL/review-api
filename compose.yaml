@@ -70,6 +70,10 @@ services:
 
   bot:
     <<: *app
+    # Opt-in so a plain `docker compose up` works without a real bot token.
+    # Deploy scripts name bot explicitly, which enables its profile.
+    # Locally: docker compose --profile bot up -d
+    profiles: [bot]
     command: [/app/bot]
     depends_on:
       app:
@@ -121,6 +125,15 @@ services:
     volumes:
       - redis-data:/data
       - ./deploy/redis-entrypoint.sh:/usr/local/bin/review-redis-start.sh:ro
+    # app, worker and bot wait for service_healthy, so redis needs a healthcheck.
+    # Once a day after start, as for postgres.
+    healthcheck:
+      test: [CMD-SHELL, 'test "$$(redis-cli -p "$$REDIS_PORT" --user "$${REDIS_USER:-default}" ping)" = PONG']
+      interval: 24h
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+      start_interval: 2s
     logging: *logging
 
 volumes:

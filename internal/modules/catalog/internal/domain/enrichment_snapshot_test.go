@@ -3,14 +3,16 @@ package domain
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode"
 
 	"review-api/migrations"
 )
 
 // TestCatalogEnrichmentSnapshotIsValid guards migration 00047: every patch must pass the
 // same validation as an import and already be in normalized form, so the migration writes
-// exactly what the API would have accepted.
+// exactly what the API would have accepted. Genres are English, like the stored game genres.
 func TestCatalogEnrichmentSnapshotIsValid(t *testing.T) {
 	t.Parallel()
 	patches, err := migrations.ReadCatalogEnrichment()
@@ -39,6 +41,11 @@ func TestCatalogEnrichmentSnapshotIsValid(t *testing.T) {
 		item, err := NewImported(Draft{Title: "T", Type: p.Type, Genres: p.Genres, Countries: p.Countries, Info: &info})
 		if err != nil {
 			t.Fatalf("patch %d %v: %v", i, key, err)
+		}
+		for _, g := range p.Genres {
+			if strings.ContainsFunc(g, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }) {
+				t.Fatalf("patch %d %v: genre %q is not English", i, key, g)
+			}
 		}
 		if !reflect.DeepEqual(item.Genres, p.Genres) || !reflect.DeepEqual(item.Countries, p.Countries) {
 			t.Fatalf("patch %d %v: lists not normalized: %v %v", i, key, item.Genres, item.Countries)

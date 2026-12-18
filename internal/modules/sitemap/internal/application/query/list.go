@@ -109,7 +109,11 @@ func parseLimit(limit string) (int, error) {
 func validLimit(n int) bool { return n >= 1 && n <= maxLimit }
 
 func valid(req Request) bool {
-	return (req.Entity == "reviews" || req.Entity == "authors") && validLimit(req.Limit)
+	switch req.Entity {
+	case "reviews", "authors", "list-results":
+		return validLimit(req.Limit)
+	}
+	return false
 }
 
 func validMedia(req MediaRequest) bool {

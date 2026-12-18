@@ -22,19 +22,31 @@ func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: po
 // only for rows written outside the editor; updated_at is the closest substitute.
 const publishedAtSQL = `COALESCE(r.published_at, r.updated_at)`
 
-// users.updated_at moves on every login, so profiles take the date of the latest
-// published review and fall back to the stable account creation date.
+// Only authors with a published review are listed: an empty profile is a thin page.
+// users.updated_at moves on every login, so a profile takes the date of its latest
+// published review. The lateral subquery walks reviews_author_created_idx per user.
 const (
 	reviewsSQL = `SELECT r.id, ` + publishedAtSQL + ` FROM reviews r
 		WHERE r.status = 'published' AND r.id > $1 ORDER BY r.id LIMIT $2`
-	authorsSQL = `SELECT u.id, COALESCE((
-			SELECT max(` + publishedAtSQL + `) FROM reviews r
-			WHERE r.author_id = u.id AND r.status = 'published'
-		), u.created_at)
+	authorsSQL = `SELECT u.id, p.updated_at
 		FROM users u
 		LEFT JOIN user_settings s ON s.user_id = u.id
+		JOIN LATERAL (
+			SELECT max(` + publishedAtSQL + `) AS updated_at FROM reviews r
+			WHERE r.author_id = u.id AND r.status = 'published'
+		) p ON p.updated_at IS NOT NULL
 		WHERE NOT COALESCE(s.is_profile_private, FALSE) AND u.id > $1
 		ORDER BY u.id LIMIT $2`
+	// Public tops: the same filter as the public feed (list_results_public_idx), moderation
+	// of the template included. updated_at moves only on the author's edits and deletion,
+	// not on votes, views or comments.
+	listResultsSQL = `SELECT r.id, r.updated_at
+		FROM list_results r
+		JOIN list_templates t ON t.id = r.template_id
+		WHERE r.status = 'published' AND r.visibility = 'public' AND r.deleted_at IS NULL
+			AND r.moderation_hidden_at IS NULL AND t.moderation_hidden_at IS NULL
+			AND r.id > $1
+		ORDER BY r.id LIMIT $2`
 	// Grouping the reviews themselves keeps the scan on reviews_reviewable_created_idx in
 	// (type, id) order and stops at the limit. A published review guarantees the catalog row
 	// exists (catalog_item_restrict_reviews), and the code never edits a work, so the card's
@@ -54,6 +66,8 @@ func (r *Repository) List(ctx context.Context, entity string, after uuid.UUID, l
 		sql = reviewsSQL
 	case "authors":
 		sql = authorsSQL
+	case "list-results":
+		sql = listResultsSQL
 	default:
 		return nil, query.ErrInvalid
 	}

@@ -17,7 +17,12 @@
 
 Миграция 00047 заполняет новые поля у произведений, которые уже есть в каталоге. Данные взяты из Shikimori, AniList, Wikidata, русской Википедии, SteamSpy и OpenLibrary. Миграция заполняет только пустые поля и ничего не перезаписывает.
 
-Полнота данных зависит от источника, поэтому у части произведений нет описания или людей. Жанры у всех типов английские и в нижнем регистре, как прежние коды игр (`fantasy`, `slice of life`, `drama film`, `action`); аббревиатуры остаются заглавными (`CGDCT`). Перевод на русский делает клиент. Если для жанра нет перевода, покажите его как есть.
+Полнота данных зависит от источника, поэтому у части произведений нет описания или людей. Жанры сведены к короткому списку для фильтров: английские коды в нижнем регистре. Подписи на русском хранит клиент.
+
+- Все типы, кроме игр: `action`, `adventure`, `comedy`, `drama`, `romance`, `fantasy`, `sci-fi`, `horror`, `thriller`, `mystery`, `crime`, `historical`, `war`, `western`, `family`, `music`, `sports`, `biography`, `non-fiction`, `slice of life`, `psychological`, `supernatural`, `superhero`, `martial arts`, `school`, `isekai`, `mecha`, `erotic`, `lgbtq`.
+- Игры: `action`, `adventure`, `rpg`, `strategy`, `simulation`, `shooter`, `platformer`, `puzzle`, `racing`, `sports`, `fighting`, `horror`, `survival`, `roguelike`, `visual novel`, `casual`, `mmo`, `indie`.
+
+Первым в `genres` идёт основной жанр. Импорт пока не ограничивает жанры этим списком, поэтому неизвестный код показывайте как есть.
 
 ## Пример ответа
 

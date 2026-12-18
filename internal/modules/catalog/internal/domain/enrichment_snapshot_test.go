@@ -3,16 +3,31 @@ package domain
 import (
 	"encoding/json"
 	"reflect"
-	"strings"
+	"slices"
 	"testing"
-	"unicode"
 
 	"review-api/migrations"
 )
 
+// Filter vocabularies documented in docs/frontend-catalog-details.md. Games keep their own
+// list; it includes the codes games already had before migration 00046.
+var (
+	storyGenres = []string{
+		"action", "adventure", "comedy", "drama", "romance", "fantasy", "sci-fi", "horror",
+		"thriller", "mystery", "crime", "historical", "war", "western", "family", "music",
+		"sports", "biography", "non-fiction", "slice of life", "psychological", "supernatural",
+		"superhero", "martial arts", "school", "isekai", "mecha", "erotic", "lgbtq",
+	}
+	gameGenres = []string{
+		"action", "adventure", "rpg", "strategy", "simulation", "shooter", "platformer", "puzzle",
+		"racing", "sports", "fighting", "horror", "survival", "roguelike", "visual novel",
+		"casual", "mmo", "indie",
+	}
+)
+
 // TestCatalogEnrichmentSnapshotIsValid guards migration 00047: every patch must pass the
 // same validation as an import and already be in normalized form, so the migration writes
-// exactly what the API would have accepted. Genres are English, like the stored game genres.
+// exactly what the API would have accepted. Genres come from the short filter vocabulary.
 func TestCatalogEnrichmentSnapshotIsValid(t *testing.T) {
 	t.Parallel()
 	patches, err := migrations.ReadCatalogEnrichment()
@@ -42,9 +57,13 @@ func TestCatalogEnrichmentSnapshotIsValid(t *testing.T) {
 		if err != nil {
 			t.Fatalf("patch %d %v: %v", i, key, err)
 		}
+		vocabulary := storyGenres
+		if p.Type == "game" {
+			vocabulary = gameGenres
+		}
 		for _, g := range p.Genres {
-			if strings.ContainsFunc(g, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }) {
-				t.Fatalf("patch %d %v: genre %q is not English", i, key, g)
+			if !slices.Contains(vocabulary, g) {
+				t.Fatalf("patch %d %v: genre %q is not in the filter vocabulary", i, key, g)
 			}
 		}
 		if !reflect.DeepEqual(item.Genres, p.Genres) || !reflect.DeepEqual(item.Countries, p.Countries) {

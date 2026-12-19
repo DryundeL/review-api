@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"review-api/migrations"
@@ -142,6 +143,87 @@ func TestCatalogEnglishTextSnapshotIsValid(t *testing.T) {
 		}
 		if !reflect.DeepEqual(want, normalized) {
 			t.Fatalf("patch %d %v: English text not normalized\n got %s\nwant %s", i, key, got, p.En)
+		}
+	}
+}
+
+// TestCatalogMoreTitlesSnapshotIsValid guards migration 00049: every new title passes the
+// same validation as an import, is already normalized, uses the filter vocabulary and is not
+// a title the 00047 snapshot already covers.
+func TestCatalogMoreTitlesSnapshotIsValid(t *testing.T) {
+	t.Parallel()
+	base, err := migrations.ReadCatalogEnrichment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := make(map[[2]string]struct{}, len(base))
+	for _, p := range base {
+		known[[2]string{p.Source, p.ExternalID}] = struct{}{}
+	}
+	titles, err := migrations.ReadCatalogMoreTitles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(titles) == 0 {
+		t.Fatal("snapshot is empty")
+	}
+	seen := make(map[[2]string]struct{}, len(titles))
+	names := make(map[[2]string]struct{}, len(titles))
+	for i, p := range titles {
+		key := [2]string{p.Source, p.ExternalID}
+		if _, ok := known[key]; ok {
+			t.Fatalf("title %d: %v is already in the catalog snapshot", i, key)
+		}
+		if _, dup := seen[key]; dup {
+			t.Fatalf("title %d: duplicate %v", i, key)
+		}
+		seen[key] = struct{}{}
+		name := [2]string{p.Type, strings.ToLower(p.Title)}
+		if _, dup := names[name]; dup {
+			t.Fatalf("title %d: duplicate title %v", i, name)
+		}
+		names[name] = struct{}{}
+
+		var info Info
+		if err := json.Unmarshal(p.Info, &info); err != nil {
+			t.Fatalf("title %d %v: %v", i, key, err)
+		}
+		item, err := NewImported(Draft{
+			Title: p.Title, OriginalTitle: p.OriginalTitle, Type: p.Type, Genres: p.Genres, Countries: p.Countries,
+			PosterURL: p.PosterURL, ExternalSource: p.Source, ExternalID: p.ExternalID, Info: &info,
+		})
+		if err != nil {
+			t.Fatalf("title %d %v: %v", i, key, err)
+		}
+		if item.Title != p.Title || item.OriginalTitle != p.OriginalTitle || item.PosterURL != p.PosterURL ||
+			item.ExternalSource != p.Source || item.ExternalID != p.ExternalID {
+			t.Fatalf("title %d %v: fields not normalized: %+v", i, key, item)
+		}
+		vocabulary := storyGenres
+		if p.Type == "game" {
+			vocabulary = gameGenres
+		}
+		for _, g := range p.Genres {
+			if !slices.Contains(vocabulary, g) {
+				t.Fatalf("title %d %v: genre %q is not in the filter vocabulary", i, key, g)
+			}
+		}
+		if !reflect.DeepEqual(item.Genres, p.Genres) || !reflect.DeepEqual(item.Countries, p.Countries) {
+			t.Fatalf("title %d %v: lists not normalized: %v %v", i, key, item.Genres, item.Countries)
+		}
+		got, err := json.Marshal(item.Info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want, normalized map[string]any
+		if err := json.Unmarshal(p.Info, &want); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(got, &normalized); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(want, normalized) {
+			t.Fatalf("title %d %v: info not normalized\n got %s\nwant %s", i, key, got, p.Info)
 		}
 	}
 }

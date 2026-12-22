@@ -23,7 +23,7 @@ Telegram Mini App для обзоров цифровых тайтлов. Сна�
 | search | BC | Read-side поиск: trends-табы (media / authors / types) + общий текстовый поиск (`@username`, название обзора, media object) | reviews, catalog, social, users |
 | gamification | BC | Очки + Steam-lite магазин косметики (`shop_items`, inventory, equipped keys) + achievements (справочник, прогресс %, unlock + reward points). Consumers `review.published` / `review.voted` / `user.followed` | reviews, users, social |
 | lists | BC | Топы и подборки (SPEC-lists): шаблоны (`list_templates` + элементы и тиры), неизменяемые снапшоты версий (`list_template_versions`), результаты (`list_results`, `list_result_entries`), жалобы (`list_reports`) и модерация администратором. Форматы `tiers` / `ranked` / `collection` | reviews (типы, причины жалоб), catalog, media, users |
-| library | BC | Отметки «прочитал / посмотрел / сыграл» (`user_completions`) и вкладка профиля с ними. Consumer `review.published` отмечает произведение автору | catalog (ключи типов), reviews (событие), users |
+| library | BC | Библиотека пользователя (`user_completions`): статус (`planned` / `in_progress` / `completed` / `dropped`), прогресс, быстрая оценка, вкладка профиля; журнал изменений (`library_events`). Быстрая оценка не входит в средний рейтинг. Consumer `review.published` завершает произведение у автора | catalog (ключи типов), reviews (событие, оценки обзоров), users |
 | notifications | BC | Пуши в Telegram. Скелет сразу, хендлеры после ядра | users, social, reviews |
 
 `cmd/bot` — процесс, не BC. `cmd/api`, `cmd/worker`, `cmd/migrator` — процессы.

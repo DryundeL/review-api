@@ -150,9 +150,10 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Notifications: notificationsMod, Gamification: gamificationMod,
 		Media: mediaMod, Lists: listsMod,
 		Library: library.New(library.Dependencies{
-			Pool:  pool,
-			Auth:  authMod.Middlewares.Bearer,
-			Users: usersMod,
+			Pool:    pool,
+			Auth:    authMod.Middlewares.Bearer,
+			Users:   usersMod,
+			Reviews: reviewsMod,
 		}),
 	}
 }

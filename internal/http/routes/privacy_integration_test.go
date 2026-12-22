@@ -16,6 +16,7 @@ import (
 	authcontract "review-api/internal/modules/auth/contract"
 	feedmodule "review-api/internal/modules/feed"
 	gamificationmodule "review-api/internal/modules/gamification"
+	librarymodule "review-api/internal/modules/library"
 	notificationsmodule "review-api/internal/modules/notifications"
 	reviewsmodule "review-api/internal/modules/reviews"
 	socialmodule "review-api/internal/modules/social"
@@ -110,6 +111,7 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 		Social:       socialmodule.New(socialmodule.Dependencies{Pool: pool, Auth: auth, Users: users}),
 		Gamification: gamificationmodule.New(gamificationmodule.Dependencies{Pool: pool, Auth: auth, Users: users, Reviews: reviews}),
 		Feed:         feedmodule.New(feedmodule.Dependencies{Pool: pool, Auth: auth, Users: users}),
+		Library:      librarymodule.New(librarymodule.Dependencies{Pool: pool, Auth: auth, Users: users, Reviews: reviews}),
 	}, APIOptions{})
 	request := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/v1"+path, strings.NewReader(body))
@@ -154,7 +156,7 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 	if err := users.EnsureUser(ctx, userscontract.TelegramProfile{TelegramID: 1, FirstName: "Updated"}); err != nil {
 		t.Fatal(err)
 	}
-	privatePaths := []string{"", "/reviews", "/following", "/followers", "/achievements"}
+	privatePaths := []string{"", "/reviews", "/following", "/followers", "/achievements", "/library", "/completions"}
 	for _, suffix := range privatePaths {
 		check("GET", path+suffix, "", "", 404)
 		check("GET", path+suffix, "owner", "", 200)
@@ -309,6 +311,21 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 	exec(`INSERT INTO movies(id,title,info) VALUES($1,'Movie','{"releaseStatus":"completed"}'),($2,'Movie 2','{"releaseStatus":"completed"}')`, media, draftMedia)
 	exec(`INSERT INTO reviews(id,author_id,reviewable_type,reviewable_id,title,rating,status) VALUES($1,$2,'movie',$3,'Published',8,'published'),($4,$2,'movie',$5,'Draft',8,'draft')`, review, owner, media, draft, draftMedia)
 	check("GET", "/reviews/"+review.String(), "", "", 200)
+	entryPath := "/media-objects/movie/" + media.String() + "/library-entry"
+	rec = check("PATCH", entryPath, "owner", `{"status":"completed","rating":6}`, 200)
+	if !strings.Contains(rec.Body.String(), `"rating":6,"reviewRating":8,"reviewId":"`+review.String()+`"`) {
+		t.Fatalf("library entry=%s", rec.Body.String())
+	}
+	check("PATCH", entryPath, "owner", `{"progress":1}`, 422)
+	check("PATCH", "/media-objects/movie/"+uuid.NewString()+"/library-entry", "owner", `{"status":"planned"}`, 404)
+	rec = check("GET", path+"/library", "follower", "", 200)
+	if !strings.Contains(rec.Body.String(), media.String()) {
+		t.Fatalf("follower's view of the library=%s", rec.Body.String())
+	}
+	rec = check("GET", "/media-objects/movie/"+media.String()+"/completion", "owner", "", 200)
+	if !strings.Contains(rec.Body.String(), `"completed":true`) {
+		t.Fatalf("old completion endpoint=%s", rec.Body.String())
+	}
 	check("GET", "/reviews/"+draft.String(), "", "", 404)
 	check("GET", "/reviews/"+draft.String(), "owner", "", 404)
 	rec = check("GET", "/reviews/draft?mediaObjectType=movie&mediaObjectId="+draftMedia.String(), "owner", "", 200)

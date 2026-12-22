@@ -14,6 +14,13 @@ func Register(g *echo.Group, h *Handler, auth echo.MiddlewareFunc, profileAccess
 	}
 	profile := append([]echo.MiddlewareFunc{optionalAuth(auth)}, profileAccess...)
 
+	g.GET("/media-objects/:type/:id/library-entry", h.GetEntry, auth)
+	g.PATCH("/media-objects/:type/:id/library-entry", h.PatchEntry, auth)
+	g.DELETE("/media-objects/:type/:id/library-entry", h.DeleteEntry, auth)
+	g.GET("/profile/library", h.MyLibrary, auth)
+	g.GET("/profiles/:id/library", h.ProfileLibrary, profile...)
+
+	// Completed entries only, for clients released before the library.
 	g.PUT("/media-objects/:type/:id/completion", h.Mark, auth)
 	g.DELETE("/media-objects/:type/:id/completion", h.Unmark, auth)
 	g.GET("/media-objects/:type/:id/completion", h.Status, auth)

@@ -42,7 +42,13 @@ type HandlerDeps struct {
 	Unmark Unmarker
 	Status StatusReader
 	List   Lister
-	Users  UserResolver
+
+	Change  Changer
+	Remove  Remover
+	Entry   EntryReader
+	Library LibraryReader
+
+	Users UserResolver
 }
 
 type Handler struct {
@@ -119,13 +125,7 @@ func (h *Handler) list(c echo.Context, userID uuid.UUID) error {
 	out := listJSON{Items: make([]itemJSON, 0, len(items)), Total: total}
 	for _, item := range items {
 		out.Items = append(out.Items, itemJSON{
-			MediaObject: mediaJSON{
-				ID:            item.Media.ID.String(),
-				Type:          item.Media.Type,
-				Title:         item.Media.Title,
-				OriginalTitle: item.Media.OriginalTitle,
-				PosterURL:     item.Media.PosterURL,
-			},
+			MediaObject: toMediaJSON(item.Media),
 			CompletedAt: item.CompletedAt,
 		})
 	}
@@ -192,6 +192,10 @@ type mediaJSON struct {
 	PosterURL     string `json:"posterUrl,omitempty"`
 }
 
+func toMediaJSON(m catalogcontract.MediaObjectRef) mediaJSON {
+	return mediaJSON{ID: m.ID.String(), Type: m.Type, Title: m.Title, OriginalTitle: m.OriginalTitle, PosterURL: m.PosterURL}
+}
+
 type itemJSON struct {
 	MediaObject mediaJSON `json:"mediaObject"`
 	CompletedAt time.Time `json:"completedAt"`
@@ -209,13 +213,13 @@ func mapError(err error) error {
 		return &httperr.Error{
 			Status:  http.StatusUnprocessableEntity,
 			Code:    "VALIDATION_ERROR",
-			Message: "invalid completion",
+			Message: "invalid library entry",
 			Details: map[string]string{"field": field.Field},
 		}
 	case errors.Is(err, contract.ErrNotFound):
 		return httperr.New(http.StatusNotFound, "NOT_FOUND", "not found")
 	case errors.Is(err, contract.ErrInvalid):
-		return httperr.New(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "invalid completion")
+		return httperr.New(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "invalid library entry")
 	default:
 		return err
 	}

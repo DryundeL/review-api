@@ -10,38 +10,39 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"review-api/internal/modules/lists/contract"
+	"review-api/internal/modules/lists/internal/application/ports"
 	"review-api/internal/modules/lists/internal/domain"
 	"review-api/internal/platform/transaction"
 )
 
 // The template row is share-locked too, so that hiding the template is ordered before or after.
 const lockOpenResultSQL = `
-	SELECT r.author_id
+	SELECT r.author_id, r.visibility
 	FROM list_results r
 	JOIN list_templates t ON t.id = r.template_id
 	WHERE r.id = $1 AND r.status = 'published' AND r.deleted_at IS NULL
 		AND r.moderation_hidden_at IS NULL AND t.moderation_hidden_at IS NULL`
 
-func (r *Repository) LockOpenResult(ctx context.Context, id uuid.UUID, exclusive bool) (uuid.UUID, error) {
+func (r *Repository) LockOpenResult(ctx context.Context, id uuid.UUID, exclusive bool) (ports.OpenResult, error) {
 	if _, ok := transaction.TxFromContext(ctx); !ok {
-		return uuid.Nil, contract.ErrInvalid
+		return ports.OpenResult{}, contract.ErrInvalid
 	}
 	if id == uuid.Nil {
-		return uuid.Nil, contract.ErrNotFound
+		return ports.OpenResult{}, contract.ErrNotFound
 	}
 	lock := ` FOR SHARE OF r, t`
 	if exclusive {
 		lock = ` FOR NO KEY UPDATE OF r FOR SHARE OF t`
 	}
-	var authorID uuid.UUID
-	err := r.queryRow(ctx, lockOpenResultSQL+lock, id).Scan(&authorID)
+	var open ports.OpenResult
+	err := r.queryRow(ctx, lockOpenResultSQL+lock, id).Scan(&open.AuthorID, &open.Visibility)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, contract.ErrNotFound
+		return ports.OpenResult{}, contract.ErrNotFound
 	}
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("lock list result: %w", err)
+		return ports.OpenResult{}, fmt.Errorf("lock list result: %w", err)
 	}
-	return authorID, nil
+	return open, nil
 }
 
 // UpsertVote relies on the exclusive lock of LockOpenResult: votes on one result are serialized,

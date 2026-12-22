@@ -44,7 +44,7 @@ func TestListQueriesIntegration(t *testing.T) {
 	createTpl := command.NewCreateTemplateHandler(repo, anyType{}, tx, 20)
 	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx)
 	stateTpl := command.NewTemplateStateHandler(repo, catalog, tx)
-	results := command.NewResultHandler(repo, tx, 20)
+	results := command.NewResultHandler(repo, testPublisher(pool), tx, 20)
 	lists := query.NewListHandler(read.NewRepository(pool))
 
 	template := func(title, typeCode, format string, works []uuid.UUID, visibility string) domain.Template {

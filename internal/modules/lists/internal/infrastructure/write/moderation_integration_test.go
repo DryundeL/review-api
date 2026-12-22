@@ -46,7 +46,7 @@ func TestModerationIntegration(t *testing.T) {
 	createTpl := command.NewCreateTemplateHandler(repo, anyType{}, tx, 10)
 	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx)
 	stateTpl := command.NewTemplateStateHandler(repo, catalog, tx)
-	results := command.NewResultHandler(repo, tx, 10)
+	results := command.NewResultHandler(repo, testPublisher(pool), tx, 10)
 	reports := command.NewReportHandler(reader, reader, repo, anyReason{})
 	moderation := command.NewModerationHandler(repo)
 	queue := query.NewReportQueueHandler(reader)

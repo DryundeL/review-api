@@ -16,10 +16,12 @@ import (
 	"review-api/internal/modules/lists/internal/application/ports"
 	"review-api/internal/modules/lists/internal/application/query"
 	listshttp "review-api/internal/modules/lists/internal/delivery/http"
+	outboxpub "review-api/internal/modules/lists/internal/infrastructure/outbox"
 	"review-api/internal/modules/lists/internal/infrastructure/read"
 	"review-api/internal/modules/lists/internal/infrastructure/write"
 	mediacontract "review-api/internal/modules/media/contract"
 	reviewscontract "review-api/internal/modules/reviews/contract"
+	"review-api/internal/platform/outbox"
 	"review-api/internal/platform/ratelimit"
 	"review-api/internal/platform/transaction"
 )
@@ -87,6 +89,7 @@ func New(deps Dependencies) *Module {
 	writer := write.NewRepository(deps.Pool)
 	reader := read.NewRepository(deps.Pool)
 	tx := transaction.NewPgxManager(deps.Pool)
+	pub := outboxpub.New(outbox.NewStore(deps.Pool))
 	catalog := catalogAdapter{deps.Catalog}
 	types := typesAdapter{deps.Reviews}
 	return &Module{
@@ -95,13 +98,13 @@ func New(deps Dependencies) *Module {
 		templateState:  command.NewTemplateStateHandler(writer, catalog, tx),
 		copyTemplate:   command.NewCopyTemplateHandler(writer, tx, deps.TemplateQuota),
 		getTemplate:    query.NewGetTemplateHandler(reader),
-		results:        command.NewResultHandler(writer, tx, deps.ResultQuota),
+		results:        command.NewResultHandler(writer, pub, tx, deps.ResultQuota),
 		getResult:      query.NewGetResultHandler(reader),
 		lists:          query.NewListHandler(reader),
 		reports:        command.NewReportHandler(reader, reader, writer, reasonsAdapter{deps.Reviews}),
 		moderation:     command.NewModerationHandler(writer),
 		reportQueue:    query.NewReportQueueHandler(reader),
-		reactions:      command.NewReactionHandler(writer, reader, tx),
+		reactions:      command.NewReactionHandler(writer, reader, pub, tx),
 		comments:       query.NewCommentsHandler(reader),
 		users:          deps.Users,
 		auth:           deps.Auth,

@@ -47,6 +47,11 @@ type ResultWriter interface {
 	SoftDeleteResult(ctx context.Context, id uuid.UUID) error
 }
 
+// Publisher writes an event to the outbox in the caller's transaction.
+type Publisher interface {
+	Publish(ctx context.Context, eventName, aggregateID string, payload any) error
+}
+
 // AuthorRef is the public part of a user shown next to a template or result.
 type AuthorRef struct {
 	ID       uuid.UUID
@@ -100,15 +105,21 @@ type ResultPageReader interface {
 	ViewerVote(ctx context.Context, resultID, viewerID uuid.UUID) (*bool, error)
 }
 
+// OpenResult is what reactions need to know about a locked result.
+type OpenResult struct {
+	AuthorID   uuid.UUID
+	Visibility domain.Visibility
+}
+
 // ReactionWriter stores votes, views and comments of results. Methods must run in the
 // caller's transaction.
 type ReactionWriter interface {
 	// LockOpenResult locks a result that others may see and react to: published, not deleted,
 	// neither it nor its template hidden by a moderator. Unlisted results are open too.
 	// exclusive takes the row lock that counter updates need; otherwise the lock only keeps the
-	// result from being unpublished, deleted or hidden meanwhile. It returns the result's author,
-	// or contract.ErrNotFound.
-	LockOpenResult(ctx context.Context, id uuid.UUID, exclusive bool) (uuid.UUID, error)
+	// result from being unpublished, deleted or hidden meanwhile. It fails with
+	// contract.ErrNotFound for any other result.
+	LockOpenResult(ctx context.Context, id uuid.UUID, exclusive bool) (OpenResult, error)
 	// UpsertVote sets the user's vote and adjusts the counters. The result must be locked exclusively.
 	UpsertVote(ctx context.Context, resultID, userID uuid.UUID, isLike bool) error
 	// InsertView records the first view of the user; later views change nothing.

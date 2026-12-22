@@ -42,7 +42,7 @@ func publishedResult(t *testing.T, ctx context.Context, pool *pgxpool.Pool, auth
 	if tpl, err = command.NewTemplateStateHandler(repo, catalog, tx).Publish(ctx, tpl.ID, author, tpl.Revision, ""); err != nil {
 		t.Fatal(err)
 	}
-	results := command.NewResultHandler(repo, tx, 10)
+	results := command.NewResultHandler(repo, testPublisher(pool), tx, 10)
 	res, err := results.Create(ctx, tpl.ID, fan)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestResultReactionsIntegration(t *testing.T) {
 	tplID, resID := publishedResult(t, ctx, pool, author, fan)
 
 	reader := read.NewRepository(pool)
-	reactions := command.NewReactionHandler(write.NewRepository(pool), reader, transaction.NewPgxManager(pool))
+	reactions := command.NewReactionHandler(write.NewRepository(pool), reader, testPublisher(pool), transaction.NewPgxManager(pool))
 	comments := query.NewCommentsHandler(reader)
 	get := query.NewGetResultHandler(reader)
 	counters := func() (likes, dislikes, views int64) {
@@ -187,5 +187,44 @@ func TestResultReactionsIntegration(t *testing.T) {
 	}
 	if _, err := reactions.Comment(ctx, resID, guest, nil, "черновик"); !errors.Is(err, contract.ErrNotFound) {
 		t.Fatalf("comment on a draft: %v", err)
+	}
+}
+
+func TestResultVoteEventsIntegration(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	pool := testPool(t, ctx)
+	author, fan, guest := uuid.New(), uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, telegram_id, first_name, username)
+		VALUES ($1, 1, 'Ann', 'ann'), ($2, 2, 'Fan', 'fan'), ($3, 3, 'Guest', 'guest')`, author, fan, guest); err != nil {
+		t.Fatal(err)
+	}
+	_, resID := publishedResult(t, ctx, pool, author, fan)
+	reactions := command.NewReactionHandler(write.NewRepository(pool), read.NewRepository(pool), testPublisher(pool), transaction.NewPgxManager(pool))
+	votes := func() int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_messages
+			WHERE event_name = $1 AND aggregate_type = 'list_result' AND aggregate_id = $2
+				AND payload = jsonb_build_object('resultId', $2::text, 'authorId', $3::text, 'userId', $4::text, 'isLike', 'true')`,
+			contract.EventResultVoted, resID.String(), fan.String(), guest.String()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if err := reactions.Vote(ctx, resID, guest, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := votes(); n != 1 {
+		t.Fatalf("vote events = %d", n)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE list_results SET visibility = 'unlisted' WHERE id = $1`, resID); err != nil {
+		t.Fatal(err)
+	}
+	if err := reactions.Vote(ctx, resID, guest, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := votes(); n != 1 {
+		t.Fatalf("vote events after an unlisted vote = %d", n)
 	}
 }

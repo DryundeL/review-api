@@ -45,7 +45,7 @@ func TestResultCommandsIntegration(t *testing.T) {
 	createTpl := command.NewCreateTemplateHandler(repo, anyType{}, tx, 10)
 	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx)
 	stateTpl := command.NewTemplateStateHandler(repo, catalog, tx)
-	results := command.NewResultHandler(repo, tx, 10)
+	results := command.NewResultHandler(repo, testPublisher(pool), tx, 10)
 	get := query.NewGetResultHandler(read.NewRepository(pool))
 
 	tpl, err := createTpl.Handle(ctx, author, command.CreateTemplateInput{TypeCode: "game", Title: "Игры"})

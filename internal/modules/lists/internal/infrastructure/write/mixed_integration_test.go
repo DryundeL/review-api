@@ -53,7 +53,7 @@ func TestMixedTemplateIntegration(t *testing.T) {
 	if tpl, err = command.NewTemplateStateHandler(repo, catalog, tx).Publish(ctx, tpl.ID, author, tpl.Revision, ""); err != nil {
 		t.Fatal(err)
 	}
-	results := command.NewResultHandler(repo, tx, 10)
+	results := command.NewResultHandler(repo, testPublisher(pool), tx, 10)
 	res, err := results.Create(ctx, tpl.ID, fan)
 	if err != nil {
 		t.Fatal(err)

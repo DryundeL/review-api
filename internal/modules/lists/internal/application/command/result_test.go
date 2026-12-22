@@ -106,16 +106,36 @@ func (m *memResults) SoftDeleteResult(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+type publishedEvent struct {
+	name, aggregateID string
+	payload           any
+}
+
+// memPublisher records events; err makes every publish fail.
+type memPublisher struct {
+	events []publishedEvent
+	err    error
+}
+
+func (p *memPublisher) Publish(_ context.Context, name, aggregateID string, payload any) error {
+	if p.err != nil {
+		return p.err
+	}
+	p.events = append(p.events, publishedEvent{name, aggregateID, payload})
+	return nil
+}
+
 type resultFixture struct {
 	repo    *memResults
+	pub     *memPublisher
 	h       *ResultHandler
 	owner   uuid.UUID // template author
 	visitor uuid.UUID
 }
 
 func newResultFixture(quota int) *resultFixture {
-	f := &resultFixture{repo: newMemResults(), owner: uuid.New(), visitor: uuid.New()}
-	f.h = NewResultHandler(f.repo, inlineTx{}, quota)
+	f := &resultFixture{repo: newMemResults(), pub: &memPublisher{}, owner: uuid.New(), visitor: uuid.New()}
+	f.h = NewResultHandler(f.repo, f.pub, inlineTx{}, quota)
 	return f
 }
 
@@ -339,4 +359,99 @@ func TestResultPublishAndCopy(t *testing.T) {
 	if _, err := f.h.Save(ctx, res.ID, f.visitor, SaveResultInput{Revision: 2, Title: "Топ"}); err != nil {
 		t.Fatalf("save with moderated template: %v", err)
 	}
+}
+
+func TestResultPublishedEvent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	// draft returns a fixture with a saved result that is ready to publish at revision 2.
+	draft := func(t *testing.T) (*resultFixture, uuid.UUID) {
+		t.Helper()
+		f := newResultFixture(0)
+		tpl := f.published(t, domain.FormatRanked)
+		res, err := f.h.Create(ctx, tpl.ID, f.visitor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.h.Save(ctx, res.ID, f.visitor, SaveResultInput{
+			Revision: 1, Title: "Топ", Entries: []EntryInput{{ItemID: tpl.Items[0].ID, Position: 1}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.pub.events) != 0 {
+			t.Fatalf("draft emitted %+v", f.pub.events)
+		}
+		return f, res.ID
+	}
+	wantOne := func(t *testing.T, f *resultFixture, id uuid.UUID) {
+		t.Helper()
+		if len(f.pub.events) != 1 {
+			t.Fatalf("events = %+v", f.pub.events)
+		}
+		e := f.pub.events[0]
+		payload, ok := e.payload.(map[string]string)
+		if e.name != contract.EventResultPublished || e.aggregateID != id.String() || !ok ||
+			payload["id"] != id.String() || payload["authorId"] != f.visitor.String() || payload["format"] != "ranked" {
+			t.Fatalf("event = %+v", e)
+		}
+	}
+
+	t.Run("public publish", func(t *testing.T) {
+		f, id := draft(t)
+		if _, err := f.h.Publish(ctx, id, f.visitor, 2, "public"); err != nil {
+			t.Fatal(err)
+		}
+		wantOne(t, f, id)
+		if _, err := f.h.SetVisibility(ctx, id, f.visitor, "public"); err != nil {
+			t.Fatal(err)
+		}
+		wantOne(t, f, id)
+	})
+	t.Run("unlisted, then public", func(t *testing.T) {
+		f, id := draft(t)
+		if _, err := f.h.Publish(ctx, id, f.visitor, 2, "unlisted"); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.pub.events) != 0 {
+			t.Fatalf("unlisted emitted %+v", f.pub.events)
+		}
+		if _, err := f.h.SetVisibility(ctx, id, f.visitor, "public"); err != nil {
+			t.Fatal(err)
+		}
+		wantOne(t, f, id)
+	})
+	t.Run("hidden by a moderator", func(t *testing.T) {
+		now := time.Now()
+		for name, hide := range map[string]func(*resultFixture, uuid.UUID){
+			"result": func(f *resultFixture, id uuid.UUID) {
+				r := f.repo.results[id]
+				r.ModerationHiddenAt = &now
+				f.repo.results[id] = r
+			},
+			"template": func(f *resultFixture, id uuid.UUID) {
+				tpl := f.repo.templates[f.repo.results[id].TemplateID]
+				tpl.ModerationHiddenAt = &now
+				f.repo.templates[tpl.ID] = tpl
+			},
+		} {
+			f, id := draft(t)
+			if _, err := f.h.Publish(ctx, id, f.visitor, 2, "unlisted"); err != nil {
+				t.Fatal(err)
+			}
+			hide(f, id)
+			if _, err := f.h.SetVisibility(ctx, id, f.visitor, "public"); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.pub.events) != 0 {
+				t.Fatalf("hidden %s emitted %+v", name, f.pub.events)
+			}
+		}
+	})
+	t.Run("publisher error fails the publish", func(t *testing.T) {
+		f, id := draft(t)
+		f.pub.err = errors.New("outbox down")
+		if _, err := f.h.Publish(ctx, id, f.visitor, 2, "public"); !errors.Is(err, f.pub.err) {
+			t.Fatalf("err = %v", err)
+		}
+	})
 }

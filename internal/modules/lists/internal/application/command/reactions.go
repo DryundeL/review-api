@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,15 +20,16 @@ import (
 type ReactionHandler struct {
 	repo     ports.ReactionWriter
 	comments ports.CommentReader
+	pub      ports.Publisher
 	tx       transaction.Manager
 }
 
-func NewReactionHandler(repo ports.ReactionWriter, comments ports.CommentReader, tx transaction.Manager) *ReactionHandler {
-	return &ReactionHandler{repo: repo, comments: comments, tx: tx}
+func NewReactionHandler(repo ports.ReactionWriter, comments ports.CommentReader, pub ports.Publisher, tx transaction.Manager) *ReactionHandler {
+	return &ReactionHandler{repo: repo, comments: comments, pub: pub, tx: tx}
 }
 
 func (h *ReactionHandler) ready(userID uuid.UUID) error {
-	if h == nil || h.repo == nil || h.comments == nil || h.tx == nil || userID == uuid.Nil {
+	if h == nil || h.repo == nil || h.comments == nil || h.pub == nil || h.tx == nil || userID == uuid.Nil {
 		return contract.ErrInvalid
 	}
 	return nil
@@ -39,10 +41,22 @@ func (h *ReactionHandler) Vote(ctx context.Context, resultID, userID uuid.UUID, 
 		return err
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
-		if _, err := h.repo.LockOpenResult(txCtx, resultID, true); err != nil {
+		open, err := h.repo.LockOpenResult(txCtx, resultID, true)
+		if err != nil {
 			return err
 		}
-		return h.repo.UpsertVote(txCtx, resultID, userID, isLike)
+		if err := h.repo.UpsertVote(txCtx, resultID, userID, isLike); err != nil {
+			return err
+		}
+		if open.Visibility != domain.VisibilityPublic {
+			return nil
+		}
+		return h.pub.Publish(txCtx, contract.EventResultVoted, resultID.String(), map[string]string{
+			"resultId": resultID.String(),
+			"authorId": open.AuthorID.String(),
+			"userId":   userID.String(),
+			"isLike":   strconv.FormatBool(isLike),
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("vote list result: %w", err)
@@ -57,11 +71,11 @@ func (h *ReactionHandler) View(ctx context.Context, resultID, userID uuid.UUID) 
 	}
 	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
 		// Exclusive: InsertView bumps views_count (see Comment).
-		authorID, err := h.repo.LockOpenResult(txCtx, resultID, true)
+		open, err := h.repo.LockOpenResult(txCtx, resultID, true)
 		if err != nil {
 			return err
 		}
-		if authorID == userID {
+		if open.AuthorID == userID {
 			return nil
 		}
 		return h.repo.InsertView(txCtx, resultID, userID)

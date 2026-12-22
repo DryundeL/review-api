@@ -8,7 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	outboxpub "review-api/internal/modules/lists/internal/infrastructure/outbox"
 	"review-api/internal/platform/database"
+	"review-api/internal/platform/outbox"
 )
 
 // testPool returns a pool bound to a fresh migrated schema, dropped after the test.
@@ -46,4 +48,8 @@ func testPool(t *testing.T, ctx context.Context) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	return pool
+}
+
+func testPublisher(pool *pgxpool.Pool) *outboxpub.Publisher {
+	return outboxpub.New(outbox.NewStore(pool))
 }

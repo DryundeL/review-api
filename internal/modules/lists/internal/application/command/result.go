@@ -20,15 +20,16 @@ const DefaultResultQuota = 200
 // row lock; creation and copy also take the author's quota lock.
 type ResultHandler struct {
 	repo  ports.ResultWriter
+	pub   ports.Publisher
 	tx    transaction.Manager
 	quota int
 }
 
-func NewResultHandler(repo ports.ResultWriter, tx transaction.Manager, quota int) *ResultHandler {
+func NewResultHandler(repo ports.ResultWriter, pub ports.Publisher, tx transaction.Manager, quota int) *ResultHandler {
 	if quota < 1 {
 		quota = DefaultResultQuota
 	}
-	return &ResultHandler{repo: repo, tx: tx, quota: quota}
+	return &ResultHandler{repo: repo, pub: pub, tx: tx, quota: quota}
 }
 
 // Create starts an empty draft on the snapshot of the template's current revision.
@@ -231,8 +232,10 @@ func (h *ResultHandler) lockOwn(ctx context.Context, id, authorID uuid.UUID) (do
 }
 
 // update locks the author's result, applies fn and stores it (with the entries when fn says so).
+// A result that becomes public emits EventResultPublished in the same transaction, unless
+// a moderator hides it or its template: nobody can see it then.
 func (h *ResultHandler) update(ctx context.Context, action string, id, authorID uuid.UUID, fn func(context.Context, *domain.Result) (bool, error)) (domain.Result, error) {
-	if h == nil || h.repo == nil || h.tx == nil {
+	if h == nil || h.repo == nil || h.pub == nil || h.tx == nil {
 		return domain.Result{}, contract.ErrInvalid
 	}
 	var saved domain.Result
@@ -241,6 +244,7 @@ func (h *ResultHandler) update(ctx context.Context, action string, id, authorID 
 		if err != nil {
 			return err
 		}
+		wasPublic := isPublic(res)
 		withEntries, err := fn(txCtx, &res)
 		if err != nil {
 			return err
@@ -249,10 +253,25 @@ func (h *ResultHandler) update(ctx context.Context, action string, id, authorID 
 			return err
 		}
 		saved = res
-		return nil
+		if wasPublic || !isPublic(res) || res.ModerationHiddenAt != nil {
+			return nil
+		}
+		moderated, err := h.repo.TemplateModerated(txCtx, res.TemplateID)
+		if err != nil || moderated {
+			return err
+		}
+		return h.pub.Publish(txCtx, contract.EventResultPublished, res.ID.String(), map[string]string{
+			"id":       res.ID.String(),
+			"authorId": res.AuthorID.String(),
+			"format":   string(res.Format),
+		})
 	})
 	if err != nil {
 		return domain.Result{}, fmt.Errorf("%s list result: %w", action, err)
 	}
 	return saved, nil
+}
+
+func isPublic(r domain.Result) bool {
+	return r.Status == domain.StatusPublished && r.Visibility == domain.VisibilityPublic
 }

@@ -144,6 +144,45 @@ func (r *ReviewRepository) MediaRating(ctx context.Context, media catalogcontrac
 	return out, nil
 }
 
+// UserMediaRatings returns the user's published ratings of the given works; the others are absent.
+func (r *ReviewRepository) UserMediaRatings(ctx context.Context, userID uuid.UUID, media []catalogcontract.Key) (map[catalogcontract.Key]contract.UserRating, error) {
+	out := make(map[catalogcontract.Key]contract.UserRating, len(media))
+	if len(media) == 0 {
+		return out, nil
+	}
+	if r == nil || r.pool == nil {
+		return nil, contract.ErrInvalid
+	}
+	types, ids := make([]string, len(media)), make([]uuid.UUID, len(media))
+	for i, key := range media {
+		types[i], ids[i] = key.Type, key.ID
+	}
+	const query = `
+		SELECT r.reviewable_type, r.reviewable_id, r.id, r.rating
+		FROM reviews r
+		INNER JOIN unnest($2::text[], $3::uuid[]) AS k(type, id)
+			ON k.type = r.reviewable_type AND k.id = r.reviewable_id
+		WHERE r.author_id = $1 AND r.status = 'published'
+	`
+	rows, err := r.pool.Query(ctx, query, userID, types, ids)
+	if err != nil {
+		return nil, fmt.Errorf("user media ratings: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key catalogcontract.Key
+		var rating contract.UserRating
+		if err := rows.Scan(&key.Type, &key.ID, &rating.ReviewID, &rating.Rating); err != nil {
+			return nil, fmt.Errorf("scan user media rating: %w", err)
+		}
+		out[key] = rating
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("user media ratings: %w", err)
+	}
+	return out, nil
+}
+
 func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID uuid.UUID, publishedOnly bool, limit int) ([]ports.Review, error) {
 	if authorID == uuid.Nil {
 		return nil, contract.FieldError{Field: "authorId"}

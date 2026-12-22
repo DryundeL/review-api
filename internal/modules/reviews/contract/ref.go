@@ -15,3 +15,9 @@ type MediaRating struct {
 	Average *float64
 	Count   int64
 }
+
+// UserRating is the rating a user gave a work in a published review.
+type UserRating struct {
+	ReviewID uuid.UUID
+	Rating   int
+}

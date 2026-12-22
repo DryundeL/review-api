@@ -12,6 +12,7 @@ import (
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/command"
+	"review-api/internal/modules/reviews/internal/application/ports"
 	"review-api/internal/modules/reviews/internal/application/query"
 	reviewshttp "review-api/internal/modules/reviews/internal/delivery/http"
 	outboxpub "review-api/internal/modules/reviews/internal/infrastructure/outbox"
@@ -51,6 +52,7 @@ type Module struct {
 	getReview     *query.GetReviewHandler
 	listReviews   *query.ListReviewsHandler
 	mediaRating   *query.MediaRatingHandler
+	ratings       ports.RatingReader
 	voteReview    *command.VoteReviewHandler
 	viewReview    *command.ViewReviewHandler
 	listReasons   *query.ListReasonsHandler
@@ -89,6 +91,7 @@ func New(deps Dependencies) *Module {
 		getReview:     query.NewGetReviewHandler(reviewReader),
 		listReviews:   query.NewListReviewsHandler(reviewReader),
 		mediaRating:   query.NewMediaRatingHandler(reviewReader),
+		ratings:       reviewReader,
 		voteReview:    command.NewVoteReviewHandler(reviewWriter, tx, pub),
 		viewReview:    command.NewViewReviewHandler(reviewWriter, tx, pub),
 		listReasons:   query.NewListReasonsHandler(typeReader),
@@ -130,6 +133,15 @@ func (m *Module) MediaRating(ctx context.Context, media catalogcontract.Key) (co
 		return contract.MediaRating{}, contract.ErrInvalid
 	}
 	return m.mediaRating.Handle(ctx, media)
+}
+
+// UserMediaRatings returns the ratings from the user's published reviews of the given works
+// (library entries). Works without a published review are absent.
+func (m *Module) UserMediaRatings(ctx context.Context, userID uuid.UUID, media []catalogcontract.Key) (map[catalogcontract.Key]contract.UserRating, error) {
+	if m == nil || m.ratings == nil {
+		return nil, contract.ErrInvalid
+	}
+	return m.ratings.UserMediaRatings(ctx, userID, media)
 }
 
 // PublishedReviewRef returns author/title for a published review (notification consumers).

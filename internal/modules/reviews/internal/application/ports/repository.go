@@ -135,6 +135,8 @@ type ReviewReader interface {
 // RatingReader aggregates published ratings of a work.
 type RatingReader interface {
 	MediaRating(ctx context.Context, media catalogcontract.Key) (contract.MediaRating, error)
+	// UserMediaRatings returns the user's published ratings; works without one are absent.
+	UserMediaRatings(ctx context.Context, userID uuid.UUID, media []catalogcontract.Key) (map[catalogcontract.Key]contract.UserRating, error)
 }
 
 type Publisher interface {

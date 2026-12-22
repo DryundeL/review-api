@@ -22,7 +22,7 @@ func (n *noTx) WithinTransaction(ctx context.Context, fn func(context.Context) e
 	return fn(ctx)
 }
 
-// lostRace never manages to insert, as if another request created and removed the entry each time.
+// lostRace breaks the Insert contract: it reports an existing entry that Load never finds.
 type lostRace struct {
 	ports.Writer
 	inserts int
@@ -64,12 +64,12 @@ func TestInvalidKeysNeverReachStorage(t *testing.T) {
 	}
 }
 
-func TestChangeGivesUpAfterThreeLostRaces(t *testing.T) {
+func TestChangeRetriesAreBounded(t *testing.T) {
 	w := &lostRace{}
 	planned := domain.StatusPlanned
 	_, err := command.NewChangeHandler(w, &noTx{}, time.Now).Handle(context.Background(), uuid.New(),
 		catalogcontract.Key{Type: "book", ID: uuid.New()}, domain.Change{Status: &planned}, domain.SourceUser)
-	if err == nil || w.inserts != 3 {
+	if err == nil || w.inserts != 2 {
 		t.Fatalf("err %v after %d inserts", err, w.inserts)
 	}
 }

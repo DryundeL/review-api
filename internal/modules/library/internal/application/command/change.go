@@ -15,8 +15,9 @@ import (
 	"review-api/internal/platform/transaction"
 )
 
-// maxAttempts bounds retries when parallel requests create and remove the same entry.
-const maxAttempts = 3
+// maxAttempts covers an entry created by a parallel request: the failed insert locks it, so the
+// second attempt always finds it.
+const maxAttempts = 2
 
 var errContention = errors.New("library entry keeps changing")
 

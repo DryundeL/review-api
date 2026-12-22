@@ -46,6 +46,8 @@ func (r *Repository) Load(ctx context.Context, key domain.Completion) (*domain.S
 }
 
 // Insert writes completed_at explicitly: its default exists only for the previous binary.
+// On conflict the no-op update locks the existing row, so a following Load is sure to find it;
+// DO NOTHING would let a parallel request remove the row in between. xmax is 0 only for a new row.
 func (r *Repository) Insert(ctx context.Context, key domain.Completion, s domain.State) (bool, error) {
 	tx, ok := transaction.TxFromContext(ctx)
 	if !ok {
@@ -55,9 +57,12 @@ func (r *Repository) Insert(ctx context.Context, key domain.Completion, s domain
 		INSERT INTO user_completions (user_id, reviewable_type, reviewable_id,
 			status, progress, rating, started_at, completed_at, updated_at, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
-		ON CONFLICT (user_id, reviewable_type, reviewable_id) DO NOTHING`
-	tag, err := tx.Exec(ctx, q, key.UserID, key.Media.Type, key.Media.ID,
-		s.Status, s.Progress, s.Rating, s.StartedAt, s.CompletedAt, s.UpdatedAt)
+		ON CONFLICT (user_id, reviewable_type, reviewable_id)
+		DO UPDATE SET created_at = user_completions.created_at
+		RETURNING xmax = 0`
+	var inserted bool
+	err := tx.QueryRow(ctx, q, key.UserID, key.Media.Type, key.Media.ID,
+		s.Status, s.Progress, s.Rating, s.StartedAt, s.CompletedAt, s.UpdatedAt).Scan(&inserted)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
 		// Unknown work (catalog check trigger) or a user deleted meanwhile.
@@ -66,7 +71,7 @@ func (r *Repository) Insert(ctx context.Context, key domain.Completion, s domain
 	if err != nil {
 		return false, fmt.Errorf("insert library entry: %w", err)
 	}
-	return tag.RowsAffected() == 1, nil
+	return inserted, nil
 }
 
 func (r *Repository) Update(ctx context.Context, key domain.Completion, s domain.State) error {

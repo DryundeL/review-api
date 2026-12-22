@@ -16,7 +16,7 @@ import (
 type Writer interface {
 	// Load locks the entry for the rest of the transaction; nil means there is none.
 	Load(ctx context.Context, key domain.Completion) (*domain.State, error)
-	// Insert reports false when the entry already exists.
+	// Insert reports false when the entry already exists; it is then locked for Load.
 	Insert(ctx context.Context, key domain.Completion, state domain.State) (bool, error)
 	Update(ctx context.Context, key domain.Completion, state domain.State) error
 	// LastEvent returns the entry's latest history record, or nil.

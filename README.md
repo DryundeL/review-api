@@ -99,3 +99,5 @@ TEST_DATABASE_URL='postgres://USER:PASSWORD@localhost:5432/TEST_DB?sslmode=disab
 В ленте, списках и карточках обзоров `author.avatarFrame` и `author.backdrop` также возвращаются как относительные URL картинок.
 
 Миграция `00026` исправляет путь `shop_items.url` на `/storage/gamification/{code}.webp`. Миграция `00027` исправляет `achievements.url` на `/storage/achievements/{code}.webp`. Обе нужно применить перед запуском обновлённого API.
+
+Миграция `00051` скрывает достижения за блоки обзора (`wordsmith_*`) и добавляет 18 достижений за топы. Прошлые публичные топы и лайки засчитываются сразу, вместе с очками. Новым кодам нужны картинки `/storage/achievements/{code}.webp`: `top_1`, `top_3`, `top_5`, `top_10`, `top_20`, `top_50`, `top_100`, `top_format_tiers`, `top_format_ranked`, `top_format_collection`, `top_liked_10`, `top_liked_25`, `top_liked_50`, `top_liked_100`, `top_liked_250`, `top_fan_10`, `top_fan_50`, `top_fan_100`.

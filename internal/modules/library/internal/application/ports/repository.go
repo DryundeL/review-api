@@ -10,11 +10,21 @@ import (
 	"review-api/internal/modules/library/internal/domain"
 )
 
+// Writer stores entries and their history. Load, Insert, Update, LastEvent and SaveEvent
+// require a transaction in ctx.
 type Writer interface {
-	// Mark stores the completion and returns when it was first recorded.
-	Mark(ctx context.Context, item domain.Completion) (time.Time, error)
-	// Unmark removes the completion; an absent one is not an error.
-	Unmark(ctx context.Context, item domain.Completion) error
+	// Load locks the entry for the rest of the transaction; nil means there is none.
+	Load(ctx context.Context, key domain.Completion) (*domain.State, error)
+	// Insert reports false when the entry already exists.
+	Insert(ctx context.Context, key domain.Completion, state domain.State) (bool, error)
+	Update(ctx context.Context, key domain.Completion, state domain.State) error
+	// LastEvent returns the entry's latest history record, or nil.
+	LastEvent(ctx context.Context, key domain.Completion) (*domain.Event, error)
+	SaveEvent(ctx context.Context, key domain.Completion, action domain.EventAction, event domain.Event) error
+	// Delete removes the entry and its history; an absent one is not an error.
+	Delete(ctx context.Context, key domain.Completion) error
+	// DeleteCompleted is Delete limited to completed entries.
+	DeleteCompleted(ctx context.Context, key domain.Completion) error
 }
 
 // Item is one row of a user's completions tab.

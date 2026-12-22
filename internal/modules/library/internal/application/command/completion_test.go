@@ -11,65 +11,65 @@ import (
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/library/contract"
 	"review-api/internal/modules/library/internal/application/command"
+	"review-api/internal/modules/library/internal/application/ports"
 	"review-api/internal/modules/library/internal/domain"
 )
 
-type fakeWriter struct {
-	marked   []domain.Completion
-	unmarked []domain.Completion
-	at       time.Time
-	err      error
+type noTx struct{ calls int }
+
+func (n *noTx) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
+	n.calls++
+	return fn(ctx)
 }
 
-func (f *fakeWriter) Mark(_ context.Context, c domain.Completion) (time.Time, error) {
-	f.marked = append(f.marked, c)
-	return f.at, f.err
+// lostRace never manages to insert, as if another request created and removed the entry each time.
+type lostRace struct {
+	ports.Writer
+	inserts int
 }
 
-func (f *fakeWriter) Unmark(_ context.Context, c domain.Completion) error {
-	f.unmarked = append(f.unmarked, c)
-	return f.err
+func (*lostRace) Load(context.Context, domain.Completion) (*domain.State, error) { return nil, nil }
+
+func (w *lostRace) Insert(context.Context, domain.Completion, domain.State) (bool, error) {
+	w.inserts++
+	return false, nil
 }
 
-func TestMarkReturnsStoredTime(t *testing.T) {
-	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	w := &fakeWriter{at: at}
-	user, media := uuid.New(), catalogcontract.Key{Type: "book", ID: uuid.New()}
-	got, err := command.NewMarkHandler(w).Handle(context.Background(), user, media)
-	if err != nil || !got.Equal(at) {
-		t.Fatalf("got %v, %v", got, err)
+func TestInvalidKeysNeverReachStorage(t *testing.T) {
+	ctx := context.Background()
+	tx := &noTx{}
+	change := command.NewChangeHandler(&lostRace{}, tx, time.Now)
+	planned := domain.StatusPlanned
+	for name, key := range map[string]struct {
+		user uuid.UUID
+		work catalogcontract.Key
+	}{
+		"no user":      {uuid.Nil, catalogcontract.Key{Type: "book", ID: uuid.New()}},
+		"unknown type": {uuid.New(), catalogcontract.Key{Type: "x", ID: uuid.New()}},
+		"no work":      {uuid.New(), catalogcontract.Key{Type: "book"}},
+	} {
+		_, changeErr := change.Handle(ctx, key.user, key.work, domain.Change{Status: &planned}, domain.SourceUser)
+		_, markErr := command.NewMarkHandler(change, domain.SourceUser).Handle(ctx, key.user, key.work)
+		// The writer is nil: reaching it would panic.
+		unmarkErr := command.NewUnmarkHandler(&lostRace{}).Handle(ctx, key.user, key.work)
+		removeErr := command.NewRemoveHandler(&lostRace{}).Handle(ctx, key.user, key.work)
+		for i, err := range []error{changeErr, markErr, unmarkErr, removeErr} {
+			if !errors.Is(err, contract.ErrInvalid) {
+				t.Errorf("%s, handler %d: %v", name, i, err)
+			}
+		}
 	}
-	if len(w.marked) != 1 || w.marked[0].UserID != user || w.marked[0].Media != media {
-		t.Fatalf("writer got %+v", w.marked)
+	if tx.calls != 0 {
+		t.Fatalf("%d transactions for invalid input", tx.calls)
 	}
 }
 
-func TestMarkRejectsInvalidInputWithoutWriting(t *testing.T) {
-	w := &fakeWriter{}
-	_, err := command.NewMarkHandler(w).Handle(context.Background(), uuid.Nil, catalogcontract.Key{Type: "book", ID: uuid.New()})
-	if !errors.Is(err, contract.ErrInvalid) || len(w.marked) != 0 {
-		t.Fatalf("got %v, writes %d", err, len(w.marked))
-	}
-}
-
-func TestMarkPassesNotFound(t *testing.T) {
-	w := &fakeWriter{err: contract.ErrNotFound}
-	_, err := command.NewMarkHandler(w).Handle(context.Background(), uuid.New(), catalogcontract.Key{Type: "book", ID: uuid.New()})
-	if !errors.Is(err, contract.ErrNotFound) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestUnmark(t *testing.T) {
-	w := &fakeWriter{}
-	user, media := uuid.New(), catalogcontract.Key{Type: "movie", ID: uuid.New()}
-	if err := command.NewUnmarkHandler(w).Handle(context.Background(), user, media); err != nil {
-		t.Fatal(err)
-	}
-	if len(w.unmarked) != 1 || w.unmarked[0].Media != media {
-		t.Fatalf("writer got %+v", w.unmarked)
-	}
-	if err := command.NewUnmarkHandler(w).Handle(context.Background(), user, catalogcontract.Key{Type: "x", ID: uuid.New()}); !errors.Is(err, contract.ErrInvalid) {
-		t.Fatalf("got %v", err)
+func TestChangeGivesUpAfterThreeLostRaces(t *testing.T) {
+	w := &lostRace{}
+	planned := domain.StatusPlanned
+	_, err := command.NewChangeHandler(w, &noTx{}, time.Now).Handle(context.Background(), uuid.New(),
+		catalogcontract.Key{Type: "book", ID: uuid.New()}, domain.Change{Status: &planned}, domain.SourceUser)
+	if err == nil || w.inserts != 3 {
+		t.Fatalf("err %v after %d inserts", err, w.inserts)
 	}
 }

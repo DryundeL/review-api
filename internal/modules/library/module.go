@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,10 +12,12 @@ import (
 	"review-api/internal/modules/library/internal/application/consumer"
 	"review-api/internal/modules/library/internal/application/query"
 	libraryhttp "review-api/internal/modules/library/internal/delivery/http"
+	"review-api/internal/modules/library/internal/domain"
 	"review-api/internal/modules/library/internal/infrastructure/read"
 	"review-api/internal/modules/library/internal/infrastructure/write"
 	reviewscontract "review-api/internal/modules/reviews/contract"
 	"review-api/internal/platform/eventbus"
+	"review-api/internal/platform/transaction"
 )
 
 type UserResolver interface {
@@ -41,13 +44,13 @@ type Module struct {
 func New(deps Dependencies) *Module {
 	writer := write.NewRepository(deps.Pool)
 	reader := read.NewRepository(deps.Pool)
-	mark := command.NewMarkHandler(writer)
+	change := command.NewChangeHandler(writer, transaction.NewPgxManager(deps.Pool), time.Now)
 	return &Module{
-		mark:      mark,
+		mark:      command.NewMarkHandler(change, domain.SourceUser),
 		unmark:    command.NewUnmarkHandler(writer),
 		status:    query.NewStatusHandler(reader),
 		list:      query.NewListHandler(reader),
-		published: consumer.NewPublishedHandler(mark),
+		published: consumer.NewPublishedHandler(command.NewMarkHandler(change, domain.SourceReview)),
 		users:     deps.Users,
 		auth:      deps.Auth,
 	}

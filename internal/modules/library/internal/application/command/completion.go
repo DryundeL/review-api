@@ -13,30 +13,30 @@ import (
 	"review-api/internal/modules/library/internal/domain"
 )
 
+// MarkHandler completes a work on behalf of source.
 type MarkHandler struct {
-	repo ports.Writer
+	change *ChangeHandler
+	source domain.Source
 }
 
-func NewMarkHandler(repo ports.Writer) *MarkHandler {
-	return &MarkHandler{repo: repo}
+func NewMarkHandler(change *ChangeHandler, source domain.Source) *MarkHandler {
+	return &MarkHandler{change: change, source: source}
 }
 
 // Handle marks the work as completed; repeating it keeps the first time.
 func (h *MarkHandler) Handle(ctx context.Context, userID uuid.UUID, media catalogcontract.Key) (time.Time, error) {
-	if h == nil || h.repo == nil {
+	if h == nil {
 		return time.Time{}, contract.ErrInvalid
 	}
-	item, err := domain.NewCompletion(userID, media)
-	if err != nil {
-		return time.Time{}, err
-	}
-	at, err := h.repo.Mark(ctx, item)
+	completed := domain.StatusCompleted
+	state, err := h.change.Handle(ctx, userID, media, domain.Change{Status: &completed}, h.source)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("mark completion: %w", err)
 	}
-	return at, nil
+	return *state.CompletedAt, nil
 }
 
+// UnmarkHandler serves clients that only know completed works: other entries are left alone.
 type UnmarkHandler struct {
 	repo ports.Writer
 }
@@ -53,8 +53,31 @@ func (h *UnmarkHandler) Handle(ctx context.Context, userID uuid.UUID, media cata
 	if err != nil {
 		return err
 	}
-	if err := h.repo.Unmark(ctx, item); err != nil {
+	if err := h.repo.DeleteCompleted(ctx, item); err != nil {
 		return fmt.Errorf("unmark completion: %w", err)
+	}
+	return nil
+}
+
+// RemoveHandler deletes an entry in any status together with its history.
+type RemoveHandler struct {
+	repo ports.Writer
+}
+
+func NewRemoveHandler(repo ports.Writer) *RemoveHandler {
+	return &RemoveHandler{repo: repo}
+}
+
+func (h *RemoveHandler) Handle(ctx context.Context, userID uuid.UUID, media catalogcontract.Key) error {
+	if h == nil || h.repo == nil {
+		return contract.ErrInvalid
+	}
+	item, err := domain.NewCompletion(userID, media)
+	if err != nil {
+		return err
+	}
+	if err := h.repo.Delete(ctx, item); err != nil {
+		return fmt.Errorf("remove library entry: %w", err)
 	}
 	return nil
 }

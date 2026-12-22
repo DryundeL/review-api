@@ -21,7 +21,8 @@ ALTER TABLE user_completions
 CREATE INDEX user_completions_user_updated_idx ON user_completions (user_id, updated_at DESC, reviewable_id DESC);
 CREATE INDEX user_completions_user_status_idx ON user_completions (user_id, status, updated_at DESC, reviewable_id DESC);
 
--- One row per change of an entry; from_status is NULL when the change created it.
+-- One row per change of an entry; from_status is NULL when the change created it. The from_*_at
+-- columns let a quickly undone change give the entry its dates back.
 -- Removing an entry removes its history.
 CREATE TABLE library_events (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -34,6 +35,9 @@ CREATE TABLE library_events (
     to_progress INTEGER,
     from_rating SMALLINT,
     to_rating SMALLINT,
+    from_started_at TIMESTAMPTZ,
+    from_completed_at TIMESTAMPTZ,
+    from_updated_at TIMESTAMPTZ,
     source TEXT NOT NULL,
     occurred_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT library_events_source_chk CHECK (source IN ('user', 'review', 'backfill')),

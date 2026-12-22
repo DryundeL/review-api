@@ -75,24 +75,22 @@ func (h *ChangeHandler) apply(ctx context.Context, key domain.Completion, change
 	if !changed {
 		return next, true, nil
 	}
-	var from *domain.Snapshot
+	// Without a locked entry any event found here belongs to a parallel request.
+	var last *domain.Event
+	if current != nil {
+		if last, err = h.repo.LastEvent(ctx, key); err != nil {
+			return domain.State{}, false, err
+		}
+	}
+	action, event, next := domain.MergeEvent(last, current, next, source, now)
 	if current == nil {
 		inserted, err := h.repo.Insert(ctx, key, next)
 		if err != nil || !inserted {
 			return domain.State{}, false, err
 		}
-	} else {
-		before := current.Snapshot()
-		from = &before
-		if err := h.repo.Update(ctx, key, next); err != nil {
-			return domain.State{}, false, err
-		}
-	}
-	last, err := h.repo.LastEvent(ctx, key)
-	if err != nil {
+	} else if err := h.repo.Update(ctx, key, next); err != nil {
 		return domain.State{}, false, err
 	}
-	action, event := domain.MergeEvent(last, from, next.Snapshot(), source, now)
 	if err := h.repo.SaveEvent(ctx, key, action, event); err != nil {
 		return domain.State{}, false, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -90,7 +91,8 @@ func (r *Repository) LastEvent(ctx context.Context, key domain.Completion) (*dom
 		return nil, contract.ErrInvalid
 	}
 	const q = `
-		SELECT id, from_status, from_progress, from_rating, to_status, to_progress, to_rating, source, occurred_at
+		SELECT id, from_status, from_progress, from_rating, from_started_at, from_completed_at,
+			COALESCE(from_updated_at, occurred_at), to_status, to_progress, to_rating, source, occurred_at
 		FROM library_events
 		WHERE user_id = $1 AND reviewable_type = $2 AND reviewable_id = $3
 		ORDER BY id DESC
@@ -98,10 +100,10 @@ func (r *Repository) LastEvent(ctx context.Context, key domain.Completion) (*dom
 	var (
 		e          domain.Event
 		fromStatus *domain.Status
-		from       domain.Snapshot
+		from       domain.State
 	)
 	err := tx.QueryRow(ctx, q, key.UserID, key.Media.Type, key.Media.ID).Scan(&e.ID,
-		&fromStatus, &from.Progress, &from.Rating, &e.To.Status, &e.To.Progress, &e.To.Rating, &e.Source, &e.OccurredAt)
+		&fromStatus, &from.Progress, &from.Rating, &from.StartedAt, &from.CompletedAt, &from.UpdatedAt, &e.To.Status, &e.To.Progress, &e.To.Rating, &e.Source, &e.OccurredAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -124,19 +126,22 @@ func (r *Repository) SaveEvent(ctx context.Context, key domain.Completion, actio
 	switch action {
 	case domain.EventInsert:
 		var (
-			fromStatus *domain.Status
-			from       domain.Snapshot
+			fromStatus  *domain.Status
+			fromUpdated *time.Time
+			from        domain.State
 		)
 		if e.From != nil {
 			from = *e.From
-			fromStatus = &from.Status
+			fromStatus, fromUpdated = &from.Status, &from.UpdatedAt
 		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO library_events (user_id, reviewable_type, reviewable_id,
-				from_status, from_progress, from_rating, to_status, to_progress, to_rating, source, occurred_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+				from_status, from_progress, from_rating, to_status, to_progress, to_rating, source, occurred_at,
+				from_started_at, from_completed_at, from_updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 			key.UserID, key.Media.Type, key.Media.ID, fromStatus, from.Progress, from.Rating,
-			e.To.Status, e.To.Progress, e.To.Rating, e.Source, e.OccurredAt)
+			e.To.Status, e.To.Progress, e.To.Rating, e.Source, e.OccurredAt,
+			from.StartedAt, from.CompletedAt, fromUpdated)
 	case domain.EventUpdate:
 		_, err = tx.Exec(ctx, `UPDATE library_events SET to_status = $2, to_progress = $3, to_rating = $4 WHERE id = $1`,
 			e.ID, e.To.Status, e.To.Progress, e.To.Rating)

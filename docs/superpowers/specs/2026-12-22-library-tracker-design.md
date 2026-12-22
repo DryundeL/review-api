@@ -112,6 +112,10 @@ forward.
   steady tapping cannot stretch one event forever. If nothing differs in the end, the event is
   deleted. This absorbs mis-taps and limits growth from repeated "+1".
 - An event that created the entry (`from_status` is null) is never deleted by merging.
+- When a merged change ends in the status it started from, the entry gets back the `started_at`
+  and `completed_at` it had then, and after a full undo also `updated_at`. Without this, tapping a
+  wrong status and correcting it would replace the real completion date. The event stores those
+  dates in `from_started_at`, `from_completed_at` and `from_updated_at`.
 
 **Published review:** `review.published` sets `completed` with source `review`. An already
 completed entry is unchanged. A redelivered event may complete an entry the user has just moved

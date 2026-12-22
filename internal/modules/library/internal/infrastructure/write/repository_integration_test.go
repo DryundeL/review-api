@@ -271,3 +271,27 @@ func TestReviewCompletesUnfinishedEntry(t *testing.T) {
 		t.Fatalf("%d review events", n)
 	}
 }
+
+func TestStatusSlipKeepsDates(t *testing.T) {
+	pool := testdb.Pool(t, 0)
+	ctx := context.Background()
+	c := &clock{start}
+	h := newChange(pool, c.Now)
+	user, work := testdb.User(t, pool, 1), seriesKey(t, pool)
+	for _, step := range []struct {
+		after  time.Duration
+		status domain.Status
+	}{{0, domain.StatusCompleted}, {720 * time.Hour, domain.StatusInProgress}, {720*time.Hour + 5*time.Second, domain.StatusCompleted}} {
+		c.now = start.Add(step.after)
+		if _, err := h.Handle(ctx, user, work, status(step.status), domain.SourceUser); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := countRows(t, pool, `SELECT COUNT(*) FROM user_completions
+		WHERE status = 'completed' AND completed_at = $1 AND updated_at = $1 AND started_at IS NULL`, start); n != 1 {
+		t.Fatal("a corrected slip changed the entry's dates")
+	}
+	if n := countRows(t, pool, `SELECT COUNT(*) FROM library_events`); n != 1 {
+		t.Fatalf("%d events", n)
+	}
+}

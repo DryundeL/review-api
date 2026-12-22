@@ -38,7 +38,7 @@ func equalInt(a, b *int) bool {
 // Event is one history record.
 type Event struct {
 	ID         int64
-	From       *Snapshot // nil when the event created the entry
+	From       *State // nil when the event created the entry
 	To         Snapshot
 	Source     Source
 	OccurredAt time.Time
@@ -52,17 +52,31 @@ const (
 	EventDelete
 )
 
-// MergeEvent decides how to record a change given the entry's latest event, which may be nil.
-// Quick successive user changes become one event, and changes that cancel out leave none.
-// OccurredAt stays at the first change, so steady tapping cannot stretch an event forever.
-func MergeEvent(last *Event, from *Snapshot, to Snapshot, source Source, now time.Time) (EventAction, Event) {
+// MergeEvent decides how to record the change from current to next, given the entry's latest event.
+// last and current are nil when there is none. Quick successive user changes become one event, and
+// changes that cancel out leave none. OccurredAt stays at the first change, so steady tapping
+// cannot stretch an event forever.
+//
+// The returned state is the one to save: when a merged change ends in the status it started from,
+// the entry gets the dates it had then, so a slip in the status menu does not replace them.
+func MergeEvent(last *Event, current *State, next State, source Source, now time.Time) (EventAction, Event, State) {
+	to := next.Snapshot()
 	if last == nil || last.Source != SourceUser || source != SourceUser || now.Sub(last.OccurredAt) >= mergeWindow {
-		return EventInsert, Event{From: from, To: to, Source: source, OccurredAt: now}
+		return EventInsert, Event{From: current, To: to, Source: source, OccurredAt: now}, next
 	}
 	merged := *last
 	merged.To = to
-	if merged.From != nil && merged.From.equal(to) {
-		return EventDelete, merged
+	if merged.From == nil {
+		if next.Status == StatusPlanned {
+			next.StartedAt = nil
+		}
+		return EventUpdate, merged, next
 	}
-	return EventUpdate, merged
+	if merged.From.Snapshot().equal(to) {
+		return EventDelete, merged, *merged.From
+	}
+	if merged.From.Status == next.Status {
+		next.StartedAt, next.CompletedAt = merged.From.StartedAt, merged.From.CompletedAt
+	}
+	return EventUpdate, merged, next
 }

@@ -98,6 +98,10 @@ func TestMediaPagination(t *testing.T) {
 	media := make([]ports.MediaEntry, len(keys))
 	for i, k := range keys {
 		media[i] = ports.MediaEntry{Key: k}
+		if i == 0 {
+			at := time.Date(2026, 12, 1, 13, 0, 0, 123456789, time.FixedZone("UTC+3", 3*3600))
+			media[i].UpdatedAt = &at
+		}
 	}
 	for _, count := range []int{0, 1, 2, 3} {
 		stub := &stubReader{media: media[:count]}
@@ -122,6 +126,11 @@ func TestMediaPagination(t *testing.T) {
 		for i, item := range page.Items {
 			if item.Type != keys[i].Type || item.ID != keys[i].ID {
 				t.Fatal("key changed")
+			}
+			// Only the first work has a date; an unknown date stays absent.
+			if i == 0 && (item.UpdatedAt == nil || !item.UpdatedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))) ||
+				i > 0 && item.UpdatedAt != nil {
+				t.Fatalf("item %d updatedAt: %v", i, item.UpdatedAt)
 			}
 		}
 		// The cursor we produce must be accepted back.

@@ -42,9 +42,9 @@ type MediaRequest struct {
 }
 
 type MediaItem struct {
-	Type      string    `json:"type"`
-	ID        uuid.UUID `json:"id"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Type      string     `json:"type"`
+	ID        uuid.UUID  `json:"id"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
 type MediaPage struct {
@@ -161,7 +161,12 @@ func (h *ListHandler) HandleMedia(ctx context.Context, req MediaRequest) (MediaP
 		page.NextCursor = last.Type + ":" + last.ID.String()
 	}
 	for _, e := range entries {
-		page.Items = append(page.Items, MediaItem{Type: e.Key.Type, ID: e.Key.ID, UpdatedAt: lastmod(e.UpdatedAt)})
+		item := MediaItem{Type: e.Key.Type, ID: e.Key.ID}
+		if e.UpdatedAt != nil {
+			at := lastmod(*e.UpdatedAt)
+			item.UpdatedAt = &at
+		}
+		page.Items = append(page.Items, item)
 	}
 	return page, nil
 }

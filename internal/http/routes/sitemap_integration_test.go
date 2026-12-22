@@ -221,6 +221,11 @@ func TestSitemapIntegration(t *testing.T) {
 	}
 
 	t.Run("media", func(t *testing.T) {
+		// Described works are listed without reviews; a blank description does not count.
+		exec(`INSERT INTO books (id,title,info) VALUES
+			($1,'Described','{"releaseStatus":"completed","description":"Plot"}'),
+			($2,'Blank','{"releaseStatus":"completed","description":" "}')`, id(33), id(34))
+		exec(`INSERT INTO anime_movies (id,title,info) VALUES ($1,'Described','{"releaseStatus":"completed","description":"Plot"}')`, id(35))
 		exec(`INSERT INTO books (id,title,info) VALUES ($1,'Book','{"releaseStatus":"completed"}'),($2,'Book','{"releaseStatus":"completed"}')`, id(31), id(32))
 		// Same UUID in two types: only the (type, id) pair is unique.
 		exec(`INSERT INTO games (id,title,info) VALUES ($1,'Game','{"releaseStatus":"completed"}')`, id(11))
@@ -251,9 +256,12 @@ func TestSitemapIntegration(t *testing.T) {
 			}
 			cursor = p.NextCursor
 		}
-		// Drafts and works without published reviews (movie 12, book 32) are excluded.
+		// Works with neither a published review nor a description (movie 12, books 32 and 34)
+		// are excluded. Without reviews the date is unknown and omitted.
 		want := []string{
+			"anime_movie:" + id(35) + "@",
 			"book:" + id(31) + "@2026-10-01T00:00:00Z",
+			"book:" + id(33) + "@",
 			"game:" + id(11) + "@2026-10-03T00:00:00Z",
 			"movie:" + id(11) + "@2026-11-02T03:04:05Z", // latest of two published reviews
 			"movie:" + id(13) + "@2026-10-02T00:00:00Z",
@@ -263,7 +271,7 @@ func TestSitemapIntegration(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("media=%v want=%v", got, want)
 		}
-		// Unpublishing the only review removes the work, also behind a cursor.
+		// Unpublishing the only review removes an undescribed work, also behind a cursor.
 		exec(`UPDATE reviews SET status = 'draft' WHERE id = $1`, id(43))
 		p := getDated("/v1/sitemap/media?cursor=movie:" + id(11))
 		if len(p.Items) != 2 || p.Items[0].ID != id(14) || p.NextCursor != "" {

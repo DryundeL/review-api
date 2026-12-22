@@ -24,7 +24,7 @@ func Register(g *echo.Group, h *query.ListHandler) {
 		if err != nil {
 			return err
 		}
-		// Unpublishing the last review removes a work; do not cache stale pages.
+		// Unpublishing the last review can remove a work; do not cache stale pages.
 		c.Response().Header().Set("Cache-Control", "no-store")
 		return c.JSON(http.StatusOK, page)
 	})

@@ -13,7 +13,7 @@ import (
 	"review-api/internal/modules/sitemap/internal/application/query"
 )
 
-// Repository is a read-only projection across reviews and profiles.
+// Repository is a read-only projection across the catalog, reviews and profiles.
 type Repository struct{ pool *pgxpool.Pool }
 
 func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
@@ -47,15 +47,21 @@ const (
 			AND r.moderation_hidden_at IS NULL AND t.moderation_hidden_at IS NULL
 			AND r.id > $1
 		ORDER BY r.id LIMIT $2`
-	// Grouping the reviews themselves keeps the scan on reviews_reviewable_created_idx in
-	// (type, id) order and stops at the limit. A published review guarantees the catalog row
-	// exists (catalog_item_restrict_reviews), and the code never edits a work, so the card's
-	// own timestamp cannot be later than its reviews.
-	mediaSQL = `SELECT r.reviewable_type, r.reviewable_id, max(` + publishedAtSQL + `)
-		FROM reviews r
-		WHERE r.status = 'published' AND (r.reviewable_type, r.reviewable_id) > ($1, $2)
-		GROUP BY r.reviewable_type, r.reviewable_id
-		ORDER BY r.reviewable_type, r.reviewable_id
+	// Works whose page the frontend opens for indexing: with a published review or with a
+	// description. The date is the latest published review, NULL without one: the catalog
+	// keeps no edit time. The separate type condition repeats part of the key comparison so
+	// that the planner skips the tables of the types already passed.
+	mediaSQL = `SELECT c.type, c.id, (
+			SELECT max(` + publishedAtSQL + `) FROM reviews r
+			WHERE r.reviewable_type = c.type AND r.reviewable_id = c.id AND r.status = 'published'
+		)
+		FROM catalog_items c
+		WHERE c.type COLLATE "C" >= $1 AND (c.type COLLATE "C", c.id) > ($1, $2)
+			AND (c.info->>'description' ~ '\S' OR EXISTS (
+				SELECT 1 FROM reviews r
+				WHERE r.reviewable_type = c.type AND r.reviewable_id = c.id AND r.status = 'published'
+			))
+		ORDER BY c.type COLLATE "C", c.id
 		LIMIT $3`
 )
 

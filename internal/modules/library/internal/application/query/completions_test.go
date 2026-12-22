@@ -15,6 +15,7 @@ import (
 )
 
 type fakeReader struct {
+	ports.Reader
 	typeCode      string
 	limit, offset int
 	calls         int

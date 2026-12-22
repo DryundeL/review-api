@@ -15,7 +15,7 @@ func TestListNewestFirstWithTypeFilterAndTotal(t *testing.T) {
 	user, other := testdb.User(t, pool, 1), testdb.User(t, pool, 2)
 	older, newer := testdb.Movie(t, pool, "Older"), testdb.Movie(t, pool, "Newer")
 	testdb.Exec(t, pool, `INSERT INTO games (id, title, info, poster_url) VALUES ('00000000-0000-0000-0000-0000000000aa', 'Game', '{"releaseStatus":"completed"}', 'https://img.test/p.png')`)
-	testdb.Exec(t, pool, `INSERT INTO user_completions (user_id, reviewable_type, reviewable_id, created_at) VALUES
+	testdb.Exec(t, pool, `INSERT INTO user_completions (user_id, reviewable_type, reviewable_id, completed_at) VALUES
 		($1, 'movie', $2, '2026-01-01Z'), ($1, 'movie', $3, '2026-01-03Z'),
 		($1, 'game', '00000000-0000-0000-0000-0000000000aa', '2026-01-02Z'), ($4, 'movie', $2, '2026-01-05Z')`,
 		user, older, newer, other)

@@ -37,16 +37,26 @@ func (h *ListHandler) Handle(ctx context.Context, userID uuid.UUID, typeCode str
 	if typeCode != "" && !catalogcontract.IsType(typeCode) {
 		return nil, 0, contract.FieldError{Field: "type"}
 	}
+	limit, err := pageLimit(limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	return h.repo.List(ctx, userID, typeCode, limit, offset)
+}
+
+// pageLimit applies the default and maximum page size and rejects offsets out of range.
+func pageLimit(limit, offset int) (int, error) {
 	if offset < 0 || offset > maxOffset {
-		return nil, 0, contract.FieldError{Field: "offset"}
+		return 0, contract.FieldError{Field: "offset"}
 	}
 	switch {
 	case limit < 1:
-		limit = defaultLimit
+		return defaultLimit, nil
 	case limit > maxLimit:
-		limit = maxLimit
+		return maxLimit, nil
+	default:
+		return limit, nil
 	}
-	return h.repo.List(ctx, userID, typeCode, limit, offset)
 }
 
 type StatusHandler struct {

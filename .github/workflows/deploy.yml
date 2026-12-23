@@ -62,7 +62,18 @@ jobs:
           set -euo pipefail
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Unchanged layers (the Alpine base) are already in the registry.
-          docker push --quiet "$IMAGE:$GITHUB_SHA"
+          # GHCR sometimes answers 404 right after accepting a layer, and Docker never
+          # retries that error ("unknown blob"). Push the same image again:
+          # layers that did arrive are skipped.
+          push() {
+            for delay in 5 10 20 30; do
+              if docker push --quiet "$1"; then return 0; fi
+              echo "::warning::Image push failed, retrying in ${delay}s"
+              sleep "$delay"
+            done
+            docker push --quiet "$1"
+          }
+          push "$IMAGE:$GITHUB_SHA"
           docker logout ghcr.io
 
   deploy:

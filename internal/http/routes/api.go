@@ -8,6 +8,7 @@ import (
 
 	"review-api/internal/http/httperr"
 	authmodule "review-api/internal/modules/auth"
+	browsemodule "review-api/internal/modules/browse"
 	catalogmodule "review-api/internal/modules/catalog"
 	feedmodule "review-api/internal/modules/feed"
 	gamificationmodule "review-api/internal/modules/gamification"
@@ -32,6 +33,7 @@ type APIModules struct {
 	Social        *socialmodule.Module
 	Feed          *feedmodule.Module
 	Search        *searchmodule.Module
+	Browse        *browsemodule.Module
 	Sitemap       *sitemapmodule.Module
 	Notifications *notificationsmodule.Module
 	Gamification  *gamificationmodule.Module
@@ -80,6 +82,9 @@ func SetupAPIRoutes(e *echo.Echo, modules APIModules, opts APIOptions) {
 	}
 	if modules.Search != nil {
 		modules.Search.RegisterHTTP(v1)
+	}
+	if modules.Browse != nil {
+		modules.Browse.RegisterHTTP(v1)
 	}
 	if modules.Sitemap != nil {
 		modules.Sitemap.RegisterHTTP(v1)

@@ -80,6 +80,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		Social:        modules.Social,
 		Feed:          modules.Feed,
 		Search:        modules.Search,
+		Browse:        modules.Browse,
 		Sitemap:       modules.Sitemap,
 		Notifications: modules.Notifications,
 		Gamification:  modules.Gamification,

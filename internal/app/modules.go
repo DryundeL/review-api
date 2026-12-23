@@ -9,6 +9,7 @@ import (
 
 	"review-api/internal/modules/auth"
 	authcontract "review-api/internal/modules/auth/contract"
+	"review-api/internal/modules/browse"
 	"review-api/internal/modules/catalog"
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/feed"
@@ -37,6 +38,7 @@ type Modules struct {
 	Social        *social.Module
 	Feed          *feed.Module
 	Search        *search.Module
+	Browse        *browse.Module
 	Sitemap       *sitemap.Module
 	Notifications *notifications.Module
 	Gamification  *gamification.Module
@@ -146,6 +148,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 	return Modules{
 		Auth: authMod, Users: usersMod, Reviews: reviewsMod,
 		Catalog: catalogMod, Social: socialMod, Feed: feedMod, Search: searchMod,
+		Browse:        browse.New(browse.Dependencies{Pool: pool}),
 		Sitemap:       sitemap.New(sitemap.Dependencies{Pool: pool}),
 		Notifications: notificationsMod, Gamification: gamificationMod,
 		Media: mediaMod, Lists: listsMod,

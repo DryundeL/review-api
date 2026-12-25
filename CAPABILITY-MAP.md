@@ -19,10 +19,11 @@ Telegram Mini App для обзоров цифровых тайтлов. Сна�
 | catalog | BC | Тайтлы (`media_objects`): название, type, год, poster, `release_status`, поиск; пакетный импорт только admin | auth, media, reviews (коды типов) |
 | reviews | BC | Один обзор на произведение: рабочая версия (`draft_*`, `revision`) и публичная (`title`, `rating`, `body`); единый HTML-текст ≤20 000 символов (`review_blocks` — legacy, только для отката), голоса (`review_votes`), просмотры (`review_views`), жалобы (`review_reports` + `report_reasons`, автоснятие по порогу). Справочник `review_types`. Статусы — конфиг модуля | catalog, media, users |
 | social | BC | Подписки (`follows`) | users |
-| feed | BC | Read-side лента: курсор, фильтр типов, режимы `following` / `popular` | reviews, social, users |
+| feed | BC | Read-side лента: курсор, фильтр типов, режимы `following` / `popular` | reviews, lists, battles, social, users |
 | search | BC | Read-side поиск: trends-табы (media / authors / types) + общий текстовый поиск (`@username`, название обзора, media object) | reviews, catalog, social, users |
 | gamification | BC | Очки + Steam-lite магазин косметики (`shop_items`, inventory, equipped keys) + achievements (справочник, прогресс %, unlock + reward points). Consumers `review.published` / `review.voted` / `user.followed` / `list_result.published` / `list_result.voted` | reviews, users, social, lists |
 | lists | BC | Топы и подборки (SPEC-lists): шаблоны (`list_templates` + элементы и тиры), неизменяемые снапшоты версий (`list_template_versions`), результаты (`list_results`, `list_result_entries`), жалобы (`list_reports`) и модерация администратором. Форматы `tiers` / `ranked` / `collection` | reviews (типы, причины жалоб), catalog, media, users |
+| battles | BC | «Битва мнений»: вопрос и 2–4 варианта с картинками (`battles`, `battle_options`), один голос на пользователя (`battle_votes`), жалобы (`battle_reports`) и модерация администратором. Голоса по вариантам видят только автор и проголосовавшие. Своё фото ≤100 КБ | reviews (причины жалоб), catalog, media, users |
 | library | BC | Библиотека пользователя (`user_completions`): статус (`planned` / `in_progress` / `completed` / `dropped`), прогресс, быстрая оценка, вкладка профиля; журнал изменений (`library_events`). Быстрая оценка не входит в средний рейтинг. Consumer `review.published` завершает произведение у автора | catalog (ключи типов), reviews (событие, оценки обзоров), users |
 | notifications | BC | Пуши в Telegram. Скелет сразу, хендлеры после ядра | users, social, reviews |
 
@@ -31,7 +32,7 @@ Telegram Mini App для обзоров цифровых тайтлов. Сна�
 ## Порядок сборки
 
 ```
-platform → auth → users, media → catalog → reviews → lists, social, library → feed, search, gamification → notifications
+platform → auth → users, media → catalog → reviews → lists, battles, social, library → feed, search, gamification → notifications
 ```
 
 Циклов нет. `auth` не импортирует `users`: кладёт `TelegramIdentity` в context через `auth/contract`. `users` читает контракт и делает EnsureUser в своём middleware, который вешает composition root.

@@ -18,4 +18,6 @@ type ImageRef struct {
 	URL    string
 	Width  int
 	Height int
+	// SizeBytes is the stored size, after metadata removal.
+	SizeBytes int
 }

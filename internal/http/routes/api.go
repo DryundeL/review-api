@@ -8,6 +8,7 @@ import (
 
 	"review-api/internal/http/httperr"
 	authmodule "review-api/internal/modules/auth"
+	battlesmodule "review-api/internal/modules/battles"
 	browsemodule "review-api/internal/modules/browse"
 	catalogmodule "review-api/internal/modules/catalog"
 	feedmodule "review-api/internal/modules/feed"
@@ -40,6 +41,7 @@ type APIModules struct {
 	Media         *mediamodule.Module
 	Lists         *listsmodule.Module
 	Library       *librarymodule.Module
+	Battles       *battlesmodule.Module
 }
 
 type APIOptions struct {
@@ -103,5 +105,8 @@ func SetupAPIRoutes(e *echo.Echo, modules APIModules, opts APIOptions) {
 	}
 	if modules.Library != nil {
 		modules.Library.RegisterHTTP(v1, profileAccess)
+	}
+	if modules.Battles != nil {
+		modules.Battles.RegisterHTTP(v1, profileAccess)
 	}
 }

@@ -61,7 +61,10 @@ func (h *AttachImagesHandler) Handle(ctx context.Context, ownerID uuid.UUID, ids
 		if !ok {
 			return nil, contract.ErrNotFound
 		}
-		out = append(out, contract.ImageRef{ID: rec.ID, URL: h.publicPrefix + "/" + rec.StorageKey, Width: rec.Width, Height: rec.Height})
+		out = append(out, contract.ImageRef{
+			ID: rec.ID, URL: h.publicPrefix + "/" + rec.StorageKey,
+			Width: rec.Width, Height: rec.Height, SizeBytes: rec.SizeBytes,
+		})
 	}
 	return out, nil
 }

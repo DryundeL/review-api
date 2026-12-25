@@ -86,6 +86,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		Gamification:  modules.Gamification,
 		Media:         modules.Media,
 		Lists:         modules.Lists,
+		Battles:       modules.Battles,
 		Library:       modules.Library,
 	}, routes.APIOptions{
 		Redis:           rdb,

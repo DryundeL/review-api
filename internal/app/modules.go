@@ -9,6 +9,7 @@ import (
 
 	"review-api/internal/modules/auth"
 	authcontract "review-api/internal/modules/auth/contract"
+	"review-api/internal/modules/battles"
 	"review-api/internal/modules/browse"
 	"review-api/internal/modules/catalog"
 	catalogcontract "review-api/internal/modules/catalog/contract"
@@ -45,6 +46,7 @@ type Modules struct {
 	Media         *media.Module
 	Lists         *lists.Module
 	Library       *library.Module
+	Battles       *battles.Module
 }
 
 func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modules {
@@ -156,6 +158,16 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 			Pool:    pool,
 			Auth:    authMod.Middlewares.Bearer,
 			Users:   usersMod,
+			Reviews: reviewsMod,
+		}),
+		Battles: battles.New(battles.Dependencies{
+			Pool:    pool,
+			Redis:   rdb,
+			Auth:    authMod.Middlewares.Bearer,
+			Admin:   admin,
+			Users:   usersMod,
+			Catalog: catalogMod,
+			Images:  mediaMod,
 			Reviews: reviewsMod,
 		}),
 	}

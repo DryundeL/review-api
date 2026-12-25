@@ -122,7 +122,7 @@ func parseKind(raw string) (string, error) {
 		return ports.KindAll, nil
 	}
 	switch raw {
-	case ports.KindAll, ports.KindReviews, ports.KindLists:
+	case ports.KindAll, ports.KindReviews, ports.KindLists, ports.KindBattles:
 		return raw, nil
 	default:
 		return "", contract.FieldError{Field: "kind"}

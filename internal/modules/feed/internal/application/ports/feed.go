@@ -19,10 +19,12 @@ const (
 	KindAll     = "all"
 	KindReviews = "reviews"
 	KindLists   = "lists"
+	KindBattles = "battles"
 
-	// ItemReview and ItemList tell feed items apart.
+	// ItemReview, ItemList and ItemBattle tell feed items apart.
 	ItemReview = "review"
 	ItemList   = "list"
+	ItemBattle = "battle"
 )
 
 // TypeMixed is the type filter value for list results of mixed templates (NULL type in storage).
@@ -56,8 +58,27 @@ type ListRef struct {
 	TemplateTitle string
 }
 
-// Item is one feed entry: a published review (list shape, no blocks) or a public list result.
-// Reviews fill MediaObject, Rating and HasSpoilers; lists fill List.
+// BattleOption is one answer of a battle. VotesCount is nil unless the viewer may see the results:
+// the author and users who voted.
+type BattleOption struct {
+	ID              uuid.UUID
+	Title           string
+	ImageURL        string
+	MediaObjectType string
+	MediaObjectID   uuid.UUID // uuid.Nil for a manual option
+	VotesCount      *int64
+}
+
+// BattleRef is what a battle card shows; the question is Item.Title.
+type BattleRef struct {
+	VotesCount     int64
+	ViewerOptionID *uuid.UUID
+	Options        []BattleOption
+}
+
+// Item is one feed entry: a published review (list shape, no blocks), a public list result or a battle.
+// Reviews fill MediaObject, Rating and HasSpoilers; lists fill List; battles fill Battle and have
+// no likes, views or comments: sorts by counters rank them by votes.
 // ViewerIsLike: true=like, false=dislike, nil=no vote / anonymous viewer.
 // CreatedAt is the sort time: creation of a review, first publication of a list result.
 type Item struct {
@@ -76,6 +97,7 @@ type Item struct {
 	ViewerIsLike  *bool
 	CreatedAt     time.Time
 	List          ListRef
+	Battle        BattleRef
 }
 
 // Cursor is a keyset position for the active sort.

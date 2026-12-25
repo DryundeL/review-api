@@ -69,6 +69,9 @@ func cursorFromItem(sort string, item ports.Item) ports.Cursor {
 	case ports.SortLikes:
 		v = item.LikesCount
 	}
+	if item.Kind == ports.ItemBattle && sort != ports.SortNew {
+		v = item.Battle.VotesCount
+	}
 	return ports.Cursor{
 		Sort: sort,
 		V:    v,

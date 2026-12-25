@@ -15,7 +15,7 @@ import (
 // spoilersExistSQL reads only the published body, never the working version.
 const spoilersExistSQL = `(r.body ~ '\|\|.*\|\|')`
 
-// Repository reads the published feed via keyset pagination: reviews and public list results,
+// Repository reads the published feed via keyset pagination: reviews, public list results and battles,
 // merged by one sort key (counter, sort time, id).
 // ponytail: direct read of reviews/lists/follows; materialize when write volume or following fan-out hurts
 type Repository struct {
@@ -54,6 +54,7 @@ var (
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = {viewer}),
 			r.created_at AS sort_t,
 			NULL::text, NULL::text, NULL::text, NULL::text,
+			NULL::bigint, NULL::uuid, NULL::jsonb,
 			{sortv} AS sort_v
 		FROM reviews r
 		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
@@ -87,6 +88,7 @@ var (
 				WHERE e.result_id = lr.id
 				ORDER BY vt.position NULLS FIRST, e.position LIMIT 1), ''),
 			lv.title,
+			NULL::bigint, NULL::uuid, NULL::jsonb,
 			{sortv} AS sort_v
 		FROM list_results lr
 		INNER JOIN list_template_versions lv ON lv.id = lr.version_id
@@ -103,6 +105,41 @@ var (
 		views:   "lr.views_count",
 		likes:   "lr.likes_count",
 		id:      "lr.id",
+	}
+	// Votes per option are NULL unless the viewer is the author or has voted, as in the battles module.
+	battleBranch = branch{
+		selectSQL: `
+		SELECT 'battle'::text AS kind, b.id AS item_id, b.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+			` + isFollowingSQL("b.author_id") + `,
+			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,
+			b.question, NULL::smallint, false,
+			0::bigint, 0::bigint, 0::bigint, 0::bigint,
+			NULL::boolean,
+			b.created_at AS sort_t,
+			NULL::text, NULL::text, NULL::text, NULL::text,
+			b.votes_count::bigint,
+			bv.option_id,
+			(SELECT jsonb_agg(jsonb_build_object('id', o.id, 'title', o.title, 'imageUrl', o.image_url,
+					'type', o.media_object_type, 'workId', o.media_object_id,
+					'votes', CASE WHEN bv.option_id IS NOT NULL OR b.author_id = {viewer} THEN o.votes_count END)
+					ORDER BY o.position)
+				FROM battle_options o WHERE o.battle_id = b.id),
+			{sortv} AS sort_v
+		FROM battles b
+		INNER JOIN users u ON u.id = b.author_id
+		LEFT JOIN battle_votes bv ON bv.battle_id = b.id AND bv.user_id = {viewer}
+		LEFT JOIN gamification_profiles gp ON gp.user_id = b.author_id`,
+		// Matches the battles_public_idx and battles_votes_idx predicates.
+		where:  `b.deleted_at IS NULL AND b.moderation_hidden_at IS NULL`,
+		author: "b.author_id",
+		// A battle has no type: any type filter leaves battles out.
+		typeCol: "NULL::text",
+		mixed:   "FALSE",
+		sortT:   "b.created_at",
+		views:   "b.votes_count",
+		likes:   "b.votes_count",
+		id:      "b.id",
 	}
 )
 
@@ -141,7 +178,7 @@ func (r *Repository) List(ctx context.Context, p ports.ListParams) ([]ports.Item
 
 // buildList selects up to Limit rows from each included kind with the same keyset, then merges
 // them. Each branch keeps its own index-backed ORDER BY ... LIMIT, so a page reads at most
-// 2*Limit rows whatever the mix.
+// 3*Limit rows whatever the mix.
 func buildList(p ports.ListParams) (string, []any, error) {
 	if p.Limit <= 0 {
 		return "", nil, contract.ErrInvalid
@@ -152,11 +189,13 @@ func buildList(p ports.ListParams) (string, []any, error) {
 	var branches []branch
 	switch p.Kind {
 	case "", ports.KindAll:
-		branches = []branch{reviewBranch, listBranch}
+		branches = []branch{reviewBranch, listBranch, battleBranch}
 	case ports.KindReviews:
 		branches = []branch{reviewBranch}
 	case ports.KindLists:
 		branches = []branch{listBranch}
+	case ports.KindBattles:
+		branches = []branch{battleBranch}
 	default:
 		return "", nil, contract.FieldError{Field: "kind"}
 	}
@@ -235,6 +274,9 @@ func scanItem(row interface {
 		moTitle, moOriginal, moType, poster *string
 		rating                              *int16
 		typeCode, format, cover, tpl        *string
+		votes                               *int64
+		viewerOption                        *uuid.UUID
+		options                             []battleOptionRow
 		sortV                               int64
 	)
 	err := row.Scan(
@@ -247,6 +289,7 @@ func scanItem(row interface {
 		&item.ViewerIsLike,
 		&item.CreatedAt,
 		&typeCode, &format, &cover, &tpl,
+		&votes, &viewerOption, &options,
 		&sortV,
 	)
 	if err != nil {
@@ -260,7 +303,31 @@ func scanItem(row interface {
 		item.Rating = *rating
 	}
 	item.List = ports.ListRef{TypeCode: deref(typeCode), Format: deref(format), CoverURL: deref(cover), TemplateTitle: deref(tpl)}
+	if votes != nil {
+		item.Battle = ports.BattleRef{VotesCount: *votes, ViewerOptionID: viewerOption, Options: battleOptions(options)}
+	}
 	return item, nil
+}
+
+type battleOptionRow struct {
+	ID       uuid.UUID  `json:"id"`
+	Title    string     `json:"title"`
+	ImageURL string     `json:"imageUrl"`
+	Type     *string    `json:"type"`
+	WorkID   *uuid.UUID `json:"workId"`
+	Votes    *int64     `json:"votes"`
+}
+
+func battleOptions(rows []battleOptionRow) []ports.BattleOption {
+	out := make([]ports.BattleOption, 0, len(rows))
+	for _, r := range rows {
+		o := ports.BattleOption{ID: r.ID, Title: r.Title, ImageURL: r.ImageURL, MediaObjectType: deref(r.Type), VotesCount: r.Votes}
+		if r.WorkID != nil {
+			o.MediaObjectID = *r.WorkID
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 func deref(s *string) string {

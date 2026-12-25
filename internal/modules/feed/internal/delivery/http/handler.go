@@ -31,7 +31,8 @@ func NewHandler(list *query.ListFeedHandler, users UserResolver) *Handler {
 	return &Handler{list: list, users: users}
 }
 
-// feedItemJSON: kind "review" carries mediaObject, rating and hasSpoilers; kind "list" carries list.
+// feedItemJSON: kind "review" carries mediaObject, rating and hasSpoilers; kind "list" carries list;
+// kind "battle" carries battle, with the question as title.
 type feedItemJSON struct {
 	Kind          string           `json:"kind"`
 	ID            string           `json:"id"`
@@ -42,6 +43,7 @@ type feedItemJSON struct {
 	Rating        *int16           `json:"rating,omitempty"`
 	HasSpoilers   bool             `json:"hasSpoilers"`
 	List          *listJSON        `json:"list,omitempty"`
+	Battle        *battleJSON      `json:"battle,omitempty"`
 	LikesCount    int64            `json:"likesCount"`
 	DislikesCount int64            `json:"dislikesCount"`
 	ViewsCount    int64            `json:"viewsCount"`
@@ -70,6 +72,22 @@ type listJSON struct {
 	Format        string `json:"format"`
 	CoverURL      string `json:"coverUrl,omitempty"`
 	TemplateTitle string `json:"templateTitle"`
+}
+
+// battleJSON: votesCount of an option is sent only to the author and to users who voted.
+type battleJSON struct {
+	VotesCount     int64              `json:"votesCount"`
+	ViewerOptionID string             `json:"viewerOptionId,omitempty"`
+	Options        []battleOptionJSON `json:"options"`
+}
+
+type battleOptionJSON struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	ImageURL        string `json:"imageUrl"`
+	MediaObjectType string `json:"mediaObjectType,omitempty"`
+	MediaObjectID   string `json:"mediaObjectId,omitempty"`
+	VotesCount      *int64 `json:"votesCount,omitempty"`
 }
 
 type feedResponse struct {
@@ -159,14 +177,32 @@ func itemJSON(locale i18n.Locale, item ports.Item) feedItemJSON {
 		CommentsCount: item.CommentsCount,
 		ViewerIsLike:  item.ViewerIsLike,
 	}
-	if item.Kind == ports.ItemList {
+	switch item.Kind {
+	case ports.ItemList:
 		out.List = &listJSON{
 			TypeCode: item.List.TypeCode, Format: item.List.Format,
 			CoverURL: item.List.CoverURL, TemplateTitle: item.List.TemplateTitle,
 		}
-	} else {
+	case ports.ItemBattle:
+		out.Battle = battleCard(item.Battle)
+	default:
 		rating := item.Rating
 		out.Rating = &rating
+	}
+	return out
+}
+
+func battleCard(b ports.BattleRef) *battleJSON {
+	out := &battleJSON{VotesCount: b.VotesCount, Options: make([]battleOptionJSON, 0, len(b.Options))}
+	if b.ViewerOptionID != nil {
+		out.ViewerOptionID = b.ViewerOptionID.String()
+	}
+	for _, o := range b.Options {
+		option := battleOptionJSON{ID: o.ID.String(), Title: o.Title, ImageURL: o.ImageURL, VotesCount: o.VotesCount}
+		if o.MediaObjectID != uuid.Nil {
+			option.MediaObjectType, option.MediaObjectID = o.MediaObjectType, o.MediaObjectID.String()
+		}
+		out.Options = append(out.Options, option)
 	}
 	return out
 }

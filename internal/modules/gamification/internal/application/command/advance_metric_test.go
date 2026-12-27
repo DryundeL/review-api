@@ -12,10 +12,11 @@ import (
 )
 
 type fakeAchievements struct {
-	events   map[string]struct{}
-	metrics  map[string]int
-	unlocked map[uuid.UUID]struct{}
-	catalog  []struct {
+	events    map[string]struct{}
+	metrics   map[string]int
+	unlocked  map[uuid.UUID]struct{}
+	setChecks int
+	catalog   []struct {
 		ports.UnlockCandidate
 		Metric string
 		Target int
@@ -74,6 +75,11 @@ func (f *fakeAchievements) UnlockAchievement(_ context.Context, _ uuid.UUID, ach
 	return true, nil
 }
 
+func (f *fakeAchievements) GrantCompletionSet(context.Context, uuid.UUID) error {
+	f.setChecks++
+	return nil
+}
+
 type fakePublisher struct {
 	events []string
 }
@@ -126,5 +132,8 @@ func TestAdvanceMetricIdempotentAndUnlock(t *testing.T) {
 	}
 	if wallet.balance != 5 {
 		t.Fatalf("balance after replay=%d", wallet.balance)
+	}
+	if ach.setChecks != 1 {
+		t.Fatalf("completion set checks=%d", ach.setChecks)
 	}
 }

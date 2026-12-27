@@ -70,6 +70,8 @@ type AppConfig struct {
 	AdminToken          string
 	ReportHideThreshold int
 	PointsReviewPublish int
+	// PointsReviewsPerDay caps the reviews paid per user in 24 hours; 0 means no limit.
+	PointsReviewsPerDay int
 	PointsLikeGiven     int
 	PointsLikeReceived  int
 	PointsFollower      int
@@ -115,19 +117,23 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	pointsReviewPublish, err := atoiDefault("POINTS_REVIEW_PUBLISH", 10)
+	pointsReviewPublish, err := atoiDefault("POINTS_REVIEW_PUBLISH", 5)
 	if err != nil {
 		return nil, err
 	}
-	pointsLikeGiven, err := atoiDefault("POINTS_LIKE_GIVEN", 1)
+	pointsReviewsPerDay, err := atoiDefault("POINTS_REVIEW_DAILY_LIMIT", 3)
 	if err != nil {
 		return nil, err
 	}
-	pointsLikeReceived, err := atoiDefault("POINTS_LIKE_RECEIVED", 2)
+	pointsLikeGiven, err := atoiDefault("POINTS_LIKE_GIVEN", 0)
 	if err != nil {
 		return nil, err
 	}
-	pointsFollower, err := atoiDefault("POINTS_FOLLOWER", 5)
+	pointsLikeReceived, err := atoiDefault("POINTS_LIKE_RECEIVED", 1)
+	if err != nil {
+		return nil, err
+	}
+	pointsFollower, err := atoiDefault("POINTS_FOLLOWER", 2)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +192,7 @@ func Load() (*Config, error) {
 			AdminToken:          os.Getenv("ADMIN_TOKEN"),
 			ReportHideThreshold: reportHideThreshold,
 			PointsReviewPublish: pointsReviewPublish,
+			PointsReviewsPerDay: pointsReviewsPerDay,
 			PointsLikeGiven:     pointsLikeGiven,
 			PointsLikeReceived:  pointsLikeReceived,
 			PointsFollower:      pointsFollower,

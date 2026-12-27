@@ -24,7 +24,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 
 func (r *Repository) ListItems(ctx context.Context, activeOnly bool) ([]ports.ShopItem, error) {
 	q := `
-		SELECT id, code, url, kind, title, price, is_active, sort_order
+		SELECT id, code, url, kind, title, price, is_active, sort_order, reward_only
 		FROM shop_items
 	`
 	if activeOnly {
@@ -39,7 +39,7 @@ func (r *Repository) ListItems(ctx context.Context, activeOnly bool) ([]ports.Sh
 	out := make([]ports.ShopItem, 0)
 	for rows.Next() {
 		var item ports.ShopItem
-		if err := rows.Scan(&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder); err != nil {
+		if err := rows.Scan(&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly); err != nil {
 			return nil, fmt.Errorf("scan shop item: %w", err)
 		}
 		out = append(out, item)

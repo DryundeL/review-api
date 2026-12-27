@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,6 +18,8 @@ type ShopItem struct {
 	Price     int
 	IsActive  bool
 	SortOrder int
+	// RewardOnly items have no price; they are granted for unlocking every achievement.
+	RewardOnly bool
 }
 
 type Profile struct {
@@ -51,6 +54,10 @@ type CatalogInvalidator interface {
 type WalletWriter interface {
 	EnsureProfile(ctx context.Context, userID uuid.UUID) error
 	GrantPoints(ctx context.Context, userID uuid.UUID, amount int, reason, sourceKey string) (bool, error)
+	// CountGrantsSince counts grants with this reason. It locks the wallet until the transaction
+	// ends, so parallel grants cannot exceed a limit checked with it.
+	CountGrantsSince(ctx context.Context, userID uuid.UUID, reason string, since time.Time) (int, error)
+	// Purchase refuses reward items with contract.ErrNotFound: they are only granted.
 	Purchase(ctx context.Context, userID, itemID uuid.UUID) error
 	Equip(ctx context.Context, userID uuid.UUID, background, avatarFrame, backdrop *string) (Profile, error)
 }
@@ -94,6 +101,8 @@ type AchievementWriter interface {
 	BumpMetric(ctx context.Context, userID uuid.UUID, metric string, delta int) (newValue int, err error)
 	ListUnlockable(ctx context.Context, userID uuid.UUID, metric string, value int) ([]UnlockCandidate, error)
 	UnlockAchievement(ctx context.Context, userID, achievementID uuid.UUID) (inserted bool, err error)
+	// GrantCompletionSet gives every reward item to a user who has all active achievements.
+	GrantCompletionSet(ctx context.Context, userID uuid.UUID) error
 }
 
 type AchievementReader interface {

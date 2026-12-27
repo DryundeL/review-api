@@ -21,6 +21,11 @@ import (
 	"review-api/migrations"
 )
 
+// withoutCompletionSet serves schemas older than migration 53, which adds reward items.
+type withoutCompletionSet struct{ *write.Repository }
+
+func (withoutCompletionSet) GrantCompletionSet(context.Context, uuid.UUID) error { return nil }
+
 func TestTopAchievementsMigration(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -178,7 +183,7 @@ func TestTopAchievementsMigration(t *testing.T) {
 
 	// Events of credited activity change nothing.
 	repo := write.NewRepository(pool)
-	advance := command.NewAdvanceMetricHandler(repo, repo, outboxpub.New(outbox.NewStore(pool)), transaction.NewPgxManager(pool))
+	advance := command.NewAdvanceMetricHandler(withoutCompletionSet{repo}, repo, outboxpub.New(outbox.NewStore(pool)), transaction.NewPgxManager(pool))
 	published, voted := consumer.NewTopPublishedHandler(advance), consumer.NewTopVotedHandler(advance)
 	if err := published.Handle(ctx, "", fmt.Appendf(nil, `{"id":%q,"authorId":%q,"format":"ranked"}`, ranked, author)); err != nil {
 		t.Fatal(err)

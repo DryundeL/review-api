@@ -63,6 +63,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		Reviews: reviewsMod,
 		Points: gamification.PointsConfig{
 			ReviewPublish: cfg.App.PointsReviewPublish,
+			ReviewsPerDay: cfg.App.PointsReviewsPerDay,
 			LikeGiven:     cfg.App.PointsLikeGiven,
 			LikeReceived:  cfg.App.PointsLikeReceived,
 			Follower:      cfg.App.PointsFollower,

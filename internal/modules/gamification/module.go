@@ -8,6 +8,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/redis/go-redis/v9"
 
+	battlescontract "review-api/internal/modules/battles/contract"
 	"review-api/internal/modules/gamification/contract"
 	"review-api/internal/modules/gamification/internal/application/command"
 	"review-api/internal/modules/gamification/internal/application/consumer"
@@ -34,6 +35,8 @@ type ReviewLookup interface {
 
 type PointsConfig struct {
 	ReviewPublish int
+	// ReviewsPerDay caps the reviews paid per user in 24 hours; 0 means no limit.
+	ReviewsPerDay int
 	LikeGiven     int
 	LikeReceived  int
 	Follower      int
@@ -66,6 +69,8 @@ type Module struct {
 	followed          *consumer.FollowedHandler
 	topPublished      *consumer.TopPublishedHandler
 	topVoted          *consumer.TopVotedHandler
+	battlePublished   *consumer.BattlePublishedHandler
+	battleVoted       *consumer.BattleVotedHandler
 	users             UserResolver
 	admin             echo.MiddlewareFunc
 	auth              echo.MiddlewareFunc
@@ -87,6 +92,7 @@ func New(deps Dependencies) *Module {
 	purchase.SetAdvance(advance)
 	points := consumer.PointsConfig{
 		ReviewPublish: deps.Points.ReviewPublish,
+		ReviewsPerDay: deps.Points.ReviewsPerDay,
 		LikeGiven:     deps.Points.LikeGiven,
 		LikeReceived:  deps.Points.LikeReceived,
 		Follower:      deps.Points.Follower,
@@ -108,6 +114,8 @@ func New(deps Dependencies) *Module {
 		followed:          consumer.NewFollowedHandler(grant, advance, points),
 		topPublished:      consumer.NewTopPublishedHandler(advance),
 		topVoted:          consumer.NewTopVotedHandler(advance),
+		battlePublished:   consumer.NewBattlePublishedHandler(advance),
+		battleVoted:       consumer.NewBattleVotedHandler(advance),
 		users:             deps.Users,
 		admin:             deps.Admin,
 		auth:              deps.Auth,
@@ -150,5 +158,11 @@ func (m *Module) RegisterConsumers(d *eventbus.Dispatcher) {
 	}
 	if m.topVoted != nil {
 		d.Subscribe(listscontract.EventResultVoted, m.topVoted.Handle)
+	}
+	if m.battlePublished != nil {
+		d.Subscribe(battlescontract.EventPublished, m.battlePublished.Handle)
+	}
+	if m.battleVoted != nil {
+		d.Subscribe(battlescontract.EventVoted, m.battleVoted.Handle)
 	}
 }

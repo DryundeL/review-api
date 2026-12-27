@@ -23,7 +23,7 @@ func NewPublishedHandler(grant *command.GrantPointsHandler, advance *command.Adv
 }
 
 func (h *PublishedHandler) Handle(ctx context.Context, _ string, payload []byte) error {
-	if h == nil || h.grant == nil || h.points.ReviewPublish < 1 {
+	if h == nil || h.grant == nil {
 		return nil
 	}
 	var body struct {
@@ -43,8 +43,12 @@ func (h *PublishedHandler) Handle(ctx context.Context, _ string, payload []byte)
 		return nil
 	}
 	// Fixed amount per review: blocks are gone, so "blocks_written" no longer advances.
-	if err := h.grant.Handle(ctx, authorID, h.points.ReviewPublish, "review_publish", "review_publish:"+reviewID.String()); err != nil {
-		return err
+	if h.points.ReviewPublish > 0 {
+		if err := h.grant.HandleDaily(
+			ctx, authorID, h.points.ReviewPublish, "review_publish", "review_publish:"+reviewID.String(), h.points.ReviewsPerDay,
+		); err != nil {
+			return err
+		}
 	}
 	if h.advance == nil {
 		return nil

@@ -89,7 +89,9 @@ func (h *AdvanceMetricHandler) Handle(
 				}
 			}
 		}
-		return nil
+		// Checked on every event, not only after an unlock: users with everything unlocked also
+		// get the set after an achievement was deactivated or an item was added to the set.
+		return h.achievements.GrantCompletionSet(txCtx, userID)
 	})
 	if err != nil {
 		return false, 0, fmt.Errorf("advance metric: %w", err)

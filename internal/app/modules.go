@@ -119,6 +119,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Reviews: reviewsMod,
 		Points: gamification.PointsConfig{
 			ReviewPublish: cfg.App.PointsReviewPublish,
+			ReviewsPerDay: cfg.App.PointsReviewsPerDay,
 			LikeGiven:     cfg.App.PointsLikeGiven,
 			LikeReceived:  cfg.App.PointsLikeReceived,
 			Follower:      cfg.App.PointsFollower,

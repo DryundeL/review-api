@@ -384,6 +384,8 @@ type itemResponse struct {
 	Price     int    `json:"price"`
 	SortOrder int    `json:"sortOrder"`
 	IsActive  *bool  `json:"isActive,omitempty"`
+	// RewardOnly items cannot be bought; their price is 0.
+	RewardOnly bool `json:"rewardOnly,omitempty"`
 }
 
 type listResponse struct {
@@ -407,7 +409,7 @@ func publicItems(items []ports.ShopItem) []itemResponse {
 	for _, item := range items {
 		out = append(out, itemResponse{
 			ID: item.ID.String(), Code: item.Code, URL: item.URL, Kind: item.Kind,
-			Title: item.Title, Price: item.Price, SortOrder: item.SortOrder,
+			Title: item.Title, Price: item.Price, SortOrder: item.SortOrder, RewardOnly: item.RewardOnly,
 		})
 	}
 	return out
@@ -426,6 +428,7 @@ func adminItem(item ports.ShopItem) itemResponse {
 	return itemResponse{
 		ID: item.ID.String(), Code: item.Code, URL: item.URL, Kind: item.Kind,
 		Title: item.Title, Price: item.Price, SortOrder: item.SortOrder, IsActive: &active,
+		RewardOnly: item.RewardOnly,
 	}
 }
 

@@ -3,7 +3,9 @@ package command
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -37,6 +39,10 @@ func (f *fakeWallet) GrantPoints(_ context.Context, _ uuid.UUID, amount int, _, 
 	f.grants[sourceKey] = amount
 	f.balance += amount
 	return true, nil
+}
+
+func (f *fakeWallet) CountGrantsSince(context.Context, uuid.UUID, string, time.Time) (int, error) {
+	return len(f.grants), nil
 }
 
 func (f *fakeWallet) Purchase(_ context.Context, _ uuid.UUID, itemID uuid.UUID) error {
@@ -106,6 +112,20 @@ func TestGrantPointsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w.balance != 10 {
+		t.Fatalf("balance=%d", w.balance)
+	}
+}
+
+func TestGrantPointsDailyLimit(t *testing.T) {
+	t.Parallel()
+	w := &fakeWallet{}
+	h := NewGrantPointsHandler(w, fakeTx{})
+	for i := range 5 {
+		if err := h.HandleDaily(context.Background(), uuid.New(), 5, "review_publish", fmt.Sprint(i), 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.balance != 15 {
 		t.Fatalf("balance=%d", w.balance)
 	}
 }

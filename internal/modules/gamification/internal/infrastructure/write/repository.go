@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -46,11 +47,11 @@ func (r *Repository) UpdateItem(ctx context.Context, id uuid.UUID, title *string
 			sort_order = COALESCE($5, sort_order),
 			updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, code, url, kind, title, price, is_active, sort_order
+		RETURNING id, code, url, kind, title, price, is_active, sort_order, reward_only
 	`
 	var item ports.ShopItem
 	err := r.queryRow(ctx, q, id, title, price, active, sortOrder).Scan(
-		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder,
+		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ShopItem{}, contract.ErrNotFound
@@ -63,12 +64,12 @@ func (r *Repository) UpdateItem(ctx context.Context, id uuid.UUID, title *string
 
 func (r *Repository) GetItem(ctx context.Context, id uuid.UUID) (ports.ShopItem, error) {
 	const q = `
-		SELECT id, code, url, kind, title, price, is_active, sort_order
+		SELECT id, code, url, kind, title, price, is_active, sort_order, reward_only
 		FROM shop_items WHERE id = $1
 	`
 	var item ports.ShopItem
 	err := r.queryRow(ctx, q, id).Scan(
-		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder,
+		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ShopItem{}, contract.ErrNotFound
@@ -79,8 +80,9 @@ func (r *Repository) GetItem(ctx context.Context, id uuid.UUID) (ports.ShopItem,
 	return item, nil
 }
 
+// NextSort skips reward items: they sit at the maximum to stay last.
 func (r *Repository) NextSort(ctx context.Context) (int, error) {
-	const q = `SELECT COALESCE(MAX(sort_order), 0) + 10 FROM shop_items`
+	const q = `SELECT COALESCE(MAX(sort_order), 0) + 10 FROM shop_items WHERE NOT reward_only`
 	var next int
 	if err := r.queryRow(ctx, q).Scan(&next); err != nil {
 		return 0, fmt.Errorf("next shop sort: %w", err)
@@ -133,12 +135,31 @@ func (r *Repository) GrantPoints(ctx context.Context, userID uuid.UUID, amount i
 	return true, nil
 }
 
+func (r *Repository) CountGrantsSince(ctx context.Context, userID uuid.UUID, reason string, since time.Time) (int, error) {
+	if _, ok := transaction.TxFromContext(ctx); !ok {
+		return 0, contract.ErrInvalid
+	}
+	if err := r.EnsureProfile(ctx, userID); err != nil {
+		return 0, err
+	}
+	if err := r.exec(ctx, `SELECT 1 FROM gamification_profiles WHERE user_id = $1 FOR UPDATE`, userID); err != nil {
+		return 0, fmt.Errorf("lock gamification profile: %w", err)
+	}
+	// A separate statement: its snapshot includes grants committed while waiting for the lock.
+	const q = `SELECT COUNT(*)::int FROM point_grants WHERE user_id = $1 AND reason = $2 AND created_at > $3`
+	var n int
+	if err := r.queryRow(ctx, q, userID, reason, since).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count point grants: %w", err)
+	}
+	return n, nil
+}
+
 func (r *Repository) Purchase(ctx context.Context, userID, itemID uuid.UUID) error {
 	item, err := r.GetItem(ctx, itemID)
 	if err != nil {
 		return err
 	}
-	if !item.IsActive {
+	if !item.IsActive || item.RewardOnly {
 		return contract.ErrNotFound
 	}
 	if err := r.EnsureProfile(ctx, userID); err != nil {
@@ -355,6 +376,30 @@ func (r *Repository) UnlockAchievement(ctx context.Context, userID, achievementI
 		return false, mapWriteError(err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// GrantCompletionSet needs no lock: unlocks with a reward update the wallet row, so of two
+// parallel last unlocks the later one sees both. A missed case is granted on the next metric event.
+func (r *Repository) GrantCompletionSet(ctx context.Context, userID uuid.UUID) error {
+	const q = `
+		INSERT INTO shop_purchases (user_id, item_id)
+		SELECT $1, i.id
+		FROM shop_items i
+		WHERE i.reward_only
+		  AND EXISTS (SELECT 1 FROM achievements WHERE is_active)
+		  AND NOT EXISTS (
+			SELECT 1 FROM achievements a
+			WHERE a.is_active AND NOT EXISTS (
+				SELECT 1 FROM user_achievements ua
+				WHERE ua.user_id = $1 AND ua.achievement_id = a.id
+			)
+		  )
+		ON CONFLICT (user_id, item_id) DO NOTHING
+	`
+	if err := r.exec(ctx, q, userID); err != nil {
+		return fmt.Errorf("grant completion set: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) OwnsCode(ctx context.Context, userID uuid.UUID, code, kind string) (bool, error) {

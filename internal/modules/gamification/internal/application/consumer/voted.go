@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -55,6 +56,9 @@ func (h *VotedHandler) Handle(ctx context.Context, _ string, payload []byte) err
 		return nil
 	}
 	ref, err := h.reviews.PublishedReviewRef(ctx, reviewID)
+	if errors.Is(err, reviewscontract.ErrNotFound) {
+		return nil // unpublished or deleted since the vote
+	}
 	if err != nil {
 		return fmt.Errorf("voted review: %w", err)
 	}

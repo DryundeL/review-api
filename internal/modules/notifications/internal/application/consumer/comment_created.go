@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"review-api/internal/modules/notifications/internal/application/command"
+	"review-api/internal/modules/notifications/internal/domain"
 	reviewscontract "review-api/internal/modules/reviews/contract"
 )
 
@@ -43,13 +44,13 @@ func (h *CommentCreatedHandler) Handle(ctx context.Context, _ string, payload []
 	if ref.ReviewID != event.ReviewID || ref.AuthorID != event.AuthorID {
 		return nil
 	}
-	typeName := "comment"
+	typeName := domain.TypeComment
 	if ref.ParentID != nil {
-		typeName = "comment_reply"
+		typeName = domain.TypeCommentReply
 	}
 	id := uuid.NewHash(sha256.New(), uuid.NameSpaceOID, []byte(event.CommentID.String()+":"+ref.RecipientID.String()+":"+typeName), 8)
 	return h.create.Handle(ctx, command.CreateInput{
 		NotificationID: id, RecipientID: ref.RecipientID, ActorID: ref.AuthorID, TypeName: typeName,
-		ReviewID: &ref.ReviewID, ReviewTitle: ref.ReviewTitle, CommentID: &event.CommentID, ParentCommentID: ref.ParentID,
+		ReviewID: &ref.ReviewID, Subject: ref.ReviewTitle, Comment: ref.Body, CommentID: &event.CommentID, ParentCommentID: ref.ParentID,
 	})
 }

@@ -257,6 +257,12 @@ func TestPrivacyAndFollowRequestsIntegration(t *testing.T) {
 	check("POST", path+"/follow-requests", "follower", "", 202)
 	check("PATCH", "/notification-settings", "owner", `{"items":[{"name":"follow_request","enabled":true}]}`, 200)
 	check("PATCH", "/settings", "owner", `{"allowNotifications":false}`, 200)
+	// The first card is still unread, so the same person's new request only refreshes it.
+	dispatchLatestRequest()
+	if notificationCount() != 1 || bot.calls != 1 {
+		t.Fatal("a repeated request made a second unread card")
+	}
+	check("PATCH", "/notifications/read", "owner", "", 204)
 	dispatchLatestRequest()
 	if notificationCount() != 2 || bot.calls != 1 {
 		t.Fatal("global allowNotifications must suppress bot only")

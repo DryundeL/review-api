@@ -25,7 +25,7 @@ Telegram Mini App для обзоров цифровых тайтлов. Сна�
 | lists | BC | Топы и подборки (SPEC-lists): шаблоны (`list_templates` + элементы и тиры), неизменяемые снапшоты версий (`list_template_versions`), результаты (`list_results`, `list_result_entries`), жалобы (`list_reports`) и модерация администратором. Форматы `tiers` / `ranked` / `collection` | reviews (типы, причины жалоб), catalog, media, users |
 | battles | BC | «Битва мнений»: вопрос и 2–4 варианта с картинками (`battles`, `battle_options`), один голос на пользователя (`battle_votes`), жалобы (`battle_reports`) и модерация администратором. Голоса по вариантам видят только автор и проголосовавшие. Своё фото ≤100 КБ | reviews (причины жалоб), catalog, media, users |
 | library | BC | Библиотека пользователя (`user_completions`): статус (`planned` / `in_progress` / `completed` / `dropped`), прогресс, быстрая оценка, вкладка профиля; журнал изменений (`library_events`). Быстрая оценка не входит в средний рейтинг. Consumer `review.published` завершает произведение у автора | catalog (ключи типов), reviews (событие, оценки обзоров), users |
-| notifications | BC | Пуши в Telegram. Скелет сразу, хендлеры после ядра | users, social, reviews |
+| notifications | BC | Пуши в Telegram. Скелет сразу, хендлеры после ядра | users, social, reviews, lists, battles |
 
 `cmd/bot` — процесс, не BC. `cmd/api`, `cmd/worker`, `cmd/migrator` — процессы.
 
@@ -46,6 +46,8 @@ platform → auth → users, media → catalog → reviews → lists, battles, s
 | `review.voted` | reviews | feed, users, notifications, gamification |
 | `review.viewed` | reviews | feed (батч, не каждый хит) |
 | `user.followed` | social | feed, notifications, gamification |
+| `battle.voted` | battles | notifications, gamification |
+| `list_result.voted` | lists | notifications, gamification |
 | `media_object.created` | catalog | — (аудит/поиск) |
 | `unlock.granted` | gamification | notifications, users — позже |
 

@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
+	battlescontract "review-api/internal/modules/battles/contract"
+	listscontract "review-api/internal/modules/lists/contract"
 	"review-api/internal/modules/notifications/internal/application/command"
 	"review-api/internal/modules/notifications/internal/application/consumer"
 	"review-api/internal/modules/notifications/internal/application/query"
@@ -32,6 +34,16 @@ type ReviewLookup interface {
 	PublishedReviewRef(ctx context.Context, reviewID uuid.UUID) (reviewscontract.ReviewRef, error)
 }
 
+// BattleLookup is the battles module.
+type BattleLookup interface {
+	PublicBattleRef(ctx context.Context, id uuid.UUID) (battlescontract.BattleRef, error)
+}
+
+// ResultLookup is the lists module.
+type ResultLookup interface {
+	PublicResultRef(ctx context.Context, id uuid.UUID) (listscontract.ResultRef, error)
+}
+
 type BotSender interface {
 	SendMessage(ctx context.Context, chatID int64, text string, markup any) error
 }
@@ -41,8 +53,13 @@ type Dependencies struct {
 	Auth    echo.MiddlewareFunc
 	Users   UserResolver
 	Reviews ReviewLookup
+	// Battles, Lists, Bot and MiniAppURL are needed only where RegisterConsumers is called.
+	Battles BattleLookup
+	Lists   ResultLookup
 	Bot     BotSender
-	Log     *slog.Logger
+	// MiniAppURL is the public https address of the Mini App; without it pushes have no button.
+	MiniAppURL string
+	Log        *slog.Logger
 }
 
 type Module struct {
@@ -55,6 +72,8 @@ type Module struct {
 	markAllRead     *command.MarkAllReadHandler
 	voted           *consumer.VotedHandler
 	followed        *consumer.FollowedHandler
+	battleVoted     *consumer.BattleVotedHandler
+	listVoted       *consumer.ListVotedHandler
 	followRequested *consumer.FollowRequestedHandler
 	users           UserResolver
 	auth            echo.MiddlewareFunc
@@ -62,8 +81,8 @@ type Module struct {
 
 func New(deps Dependencies) *Module {
 	repo := write.NewRepository(deps.Pool)
-	create := command.NewCreateNotificationHandler(repo, repo, deps.Users, deps.Users, deps.Bot, deps.Log)
-	return &Module{
+	create := command.NewCreateNotificationHandler(repo, repo, deps.Users, deps.Users, deps.Bot, command.NewLinks(deps.MiniAppURL), deps.Log)
+	m := &Module{
 		commentCreated:  consumer.NewCommentCreatedHandler(create, deps.Reviews),
 		listPrefs:       query.NewListPrefsHandler(repo),
 		updatePrefs:     command.NewUpdatePrefsHandler(repo),
@@ -77,6 +96,13 @@ func New(deps Dependencies) *Module {
 		users:           deps.Users,
 		auth:            deps.Auth,
 	}
+	if deps.Battles != nil {
+		m.battleVoted = consumer.NewBattleVotedHandler(create, deps.Battles)
+	}
+	if deps.Lists != nil {
+		m.listVoted = consumer.NewListVotedHandler(create, deps.Lists)
+	}
+	return m
 }
 
 func (m *Module) Name() string { return "notifications" }
@@ -102,5 +128,11 @@ func (m *Module) RegisterConsumers(d *eventbus.Dispatcher) {
 	}
 	if m.followed != nil {
 		d.Subscribe(socialcontract.EventFollowed, m.followed.Handle)
+	}
+	if m.battleVoted != nil {
+		d.Subscribe(battlescontract.EventVoted, m.battleVoted.Handle)
+	}
+	if m.listVoted != nil {
+		d.Subscribe(listscontract.EventResultVoted, m.listVoted.Handle)
 	}
 }

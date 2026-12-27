@@ -88,7 +88,10 @@ func (h *FollowHandler) Approve(ctx context.Context, followerID, ownerID uuid.UU
 		if err := h.repo.Approve(txCtx, item); err != nil {
 			return err
 		}
-		return h.publisher.Publish(txCtx, contract.EventFollowed, followerID.String(), map[string]string{"followerId": followerID.String(), "followeeId": ownerID.String()})
+		return h.publisher.Publish(txCtx, contract.EventFollowed, followerID.String(), map[string]string{
+			"followerId": followerID.String(), "followeeId": ownerID.String(),
+			"approved": "true", "notificationId": uuid.New().String(),
+		})
 	})
 }
 

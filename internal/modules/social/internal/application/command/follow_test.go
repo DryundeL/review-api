@@ -56,3 +56,16 @@ func TestFollowPublishesMatchingEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestApprovePublishesFollowMarkedAsApproved(t *testing.T) {
+	publisher := &followTestPublisher{}
+	follower, owner := uuid.New(), uuid.New()
+	if err := NewFollowHandler(followTestWriter{}, followTestTx{}, publisher).Approve(context.Background(), follower, owner); err != nil {
+		t.Fatal(err)
+	}
+	p := publisher.payload
+	if publisher.calls != 1 || publisher.event != "user.followed" || p["followerId"] != follower.String() ||
+		p["followeeId"] != owner.String() || p["approved"] != "true" || uuid.Validate(p["notificationId"]) != nil {
+		t.Fatalf("event=%s payload=%v", publisher.event, p)
+	}
+}

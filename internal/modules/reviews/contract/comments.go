@@ -18,4 +18,5 @@ type CommentNotificationRef struct {
 	AuthorID    uuid.UUID
 	ParentID    *uuid.UUID
 	RecipientID uuid.UUID
+	Body        string
 }

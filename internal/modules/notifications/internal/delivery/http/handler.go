@@ -17,6 +17,7 @@ import (
 	"review-api/internal/modules/notifications/internal/application/ports"
 	"review-api/internal/modules/notifications/internal/application/query"
 	"review-api/internal/modules/notifications/internal/domain"
+	userscontract "review-api/internal/modules/users/contract"
 	"review-api/internal/platform/i18n"
 )
 
@@ -196,16 +197,32 @@ type patchBody struct {
 }
 
 type inboxItemJSON struct {
-	CommentID       *uuid.UUID `json:"commentId,omitempty"`
-	ParentCommentID *uuid.UUID `json:"parentCommentId"`
-	ID              string     `json:"id"`
-	Type            string     `json:"type"`
-	Title           string     `json:"title"`
-	Body            string     `json:"body"`
-	ActorID         *string    `json:"actorId,omitempty"`
-	ReviewID        *string    `json:"reviewId,omitempty"`
-	IsRead          bool       `json:"isRead"`
-	CreatedAt       string     `json:"createdAt"`
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	// Count is the number of people in the card, for battle_vote the votes in the battle.
+	Count int `json:"count"`
+	// Actors are up to three latest people, newest first; empty for battle_vote.
+	Actors          []actorJSON `json:"actors"`
+	Subject         string      `json:"subject,omitempty"`
+	Excerpt         string      `json:"excerpt,omitempty"`
+	ActorID         *uuid.UUID  `json:"actorId,omitempty"`
+	ReviewID        *uuid.UUID  `json:"reviewId,omitempty"`
+	CommentID       *uuid.UUID  `json:"commentId,omitempty"`
+	ParentCommentID *uuid.UUID  `json:"parentCommentId"`
+	ResultID        *uuid.UUID  `json:"resultId,omitempty"`
+	BattleID        *uuid.UUID  `json:"battleId,omitempty"`
+	IsRead          bool        `json:"isRead"`
+	CreatedAt       string      `json:"createdAt"`
+}
+
+type actorJSON struct {
+	ID uuid.UUID `json:"id"`
+	// Name is how body calls this person.
+	Name     string `json:"name"`
+	Username string `json:"username"`
+	PhotoURL string `json:"photoUrl,omitempty"`
 }
 
 type inboxListResponse struct {
@@ -232,29 +249,33 @@ func prefsJSON(items []ports.PrefItem, locale i18n.Locale) []prefJSON {
 func inboxJSON(items []ports.Notification, locale i18n.Locale) []inboxItemJSON {
 	out := make([]inboxItemJSON, 0, len(items))
 	for _, item := range items {
-		if locale == i18n.EN {
-			item.Title = i18n.Pick(locale, item.Title, item.Type.TitleEn)
-			item.Body = domain.LocalizeBody(item.Body, item.Type.Text, item.Type.TextEn)
+		actors := make([]actorJSON, 0, len(item.Actors))
+		for _, a := range item.Actors {
+			ref := userscontract.UserRef{Username: a.Username, FirstName: a.FirstName}
+			actors = append(actors, actorJSON{ID: a.ID, Name: ref.DisplayName(), Username: a.Username, PhotoURL: a.PhotoURL})
 		}
-		row := inboxItemJSON{
+		facts := domain.Facts{Type: item.TypeName, Subject: item.Subject, Count: item.Total}
+		if len(actors) > 0 {
+			facts.Actor = actors[0].Name
+		}
+		out = append(out, inboxItemJSON{
 			ID:              item.ID.String(),
+			Type:            item.TypeName,
+			Title:           domain.Title(locale, facts),
+			Body:            domain.Body(locale, facts),
+			Count:           item.Total,
+			Actors:          actors,
+			Subject:         item.Subject,
+			Excerpt:         item.Excerpt,
+			ActorID:         item.ActorID,
+			ReviewID:        item.ReviewID,
 			CommentID:       item.CommentID,
 			ParentCommentID: item.ParentCommentID,
-			Type:            item.TypeName,
-			Title:           item.Title,
-			Body:            item.Body,
+			ResultID:        item.ResultID,
+			BattleID:        item.BattleID,
 			IsRead:          item.ReadAt != nil,
 			CreatedAt:       item.CreatedAt.UTC().Format(time.RFC3339),
-		}
-		if item.ActorID != nil {
-			s := item.ActorID.String()
-			row.ActorID = &s
-		}
-		if item.ReviewID != nil {
-			s := item.ReviewID.String()
-			row.ReviewID = &s
-		}
-		out = append(out, row)
+		})
 	}
 	return out
 }

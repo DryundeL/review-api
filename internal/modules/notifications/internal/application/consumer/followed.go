@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"review-api/internal/modules/notifications/internal/application/command"
+	"review-api/internal/modules/notifications/internal/domain"
 )
 
 type FollowedHandler struct {
@@ -22,6 +23,9 @@ func (h *FollowedHandler) Handle(ctx context.Context, _ string, payload []byte) 
 	var body struct {
 		FollowerID string `json:"followerId"`
 		FolloweeID string `json:"followeeId"`
+		// Set when the owner of a private profile approved a request.
+		Approved       string `json:"approved"`
+		NotificationID string `json:"notificationId"`
 	}
 	if err := json.Unmarshal(payload, &body); err != nil {
 		return fmt.Errorf("followed payload: %w", err)
@@ -34,9 +38,22 @@ func (h *FollowedHandler) Handle(ctx context.Context, _ string, payload []byte) 
 	if err != nil {
 		return nil
 	}
+	if body.Approved == "true" {
+		// The owner has just pressed the button; the news is for the requester.
+		id, err := uuid.Parse(body.NotificationID)
+		if err != nil || id == uuid.Nil {
+			return nil
+		}
+		return h.create.Handle(ctx, command.CreateInput{
+			NotificationID: id,
+			RecipientID:    followerID,
+			ActorID:        followeeID,
+			TypeName:       domain.TypeFollowApproved,
+		})
+	}
 	return h.create.Handle(ctx, command.CreateInput{
 		RecipientID: followeeID,
 		ActorID:     followerID,
-		TypeName:    "follow",
+		TypeName:    domain.TypeFollow,
 	})
 }

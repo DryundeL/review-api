@@ -9,8 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"review-api/internal/app/bot"
+	"review-api/internal/modules/battles"
 	"review-api/internal/modules/gamification"
 	"review-api/internal/modules/library"
+	"review-api/internal/modules/lists"
 	"review-api/internal/modules/media"
 	"review-api/internal/modules/notifications"
 	"review-api/internal/modules/reviews"
@@ -54,8 +56,12 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		Pool:    pool,
 		Users:   usersMod,
 		Reviews: reviewsMod,
-		Bot:     bot.NewClient(cfg.App.TelegramBotToken),
-		Log:     log,
+		// Only their public refs are used here, so the HTTP dependencies stay empty.
+		Battles:    battles.New(battles.Dependencies{Pool: pool, Users: usersMod}),
+		Lists:      lists.New(lists.Dependencies{Pool: pool, Users: usersMod}),
+		Bot:        bot.NewClient(cfg.App.TelegramBotToken),
+		MiniAppURL: cfg.App.MiniAppURL,
+		Log:        log,
 	})
 	gamificationMod := gamification.New(gamification.Dependencies{
 		Pool:    pool,

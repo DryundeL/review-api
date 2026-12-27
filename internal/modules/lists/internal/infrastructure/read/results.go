@@ -18,6 +18,25 @@ import (
 const openResultCommentsSQL = `(CASE WHEN r.status = 'published' AND r.moderation_hidden_at IS NULL
 	AND t.moderation_hidden_at IS NULL THEN r.comments_count ELSE 0 END)::bigint`
 
+// PublicResultRef reads a result that is listed publicly.
+func (r *Repository) PublicResultRef(ctx context.Context, id uuid.UUID) (contract.ResultRef, error) {
+	const q = `
+		SELECT r.id, r.author_id, r.title
+		FROM list_results r
+		JOIN list_templates t ON t.id = r.template_id
+		WHERE r.id = $1 AND r.status = 'published' AND r.visibility = 'public'
+			AND r.deleted_at IS NULL AND r.moderation_hidden_at IS NULL AND t.moderation_hidden_at IS NULL`
+	var ref contract.ResultRef
+	err := r.pool.QueryRow(ctx, q, id).Scan(&ref.ID, &ref.AuthorID, &ref.Title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return contract.ResultRef{}, contract.ErrNotFound
+	}
+	if err != nil {
+		return contract.ResultRef{}, fmt.Errorf("read list result ref: %w", err)
+	}
+	return ref, nil
+}
+
 // Result loads a result that is not deleted, with its snapshot and the public state of its
 // template. The template title and author come from the snapshot, never from a draft.
 func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView, error) {

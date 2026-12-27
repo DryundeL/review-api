@@ -3,116 +3,72 @@ package command
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"review-api/internal/modules/notifications/contract"
 	"review-api/internal/modules/notifications/internal/application/ports"
+	"review-api/internal/modules/notifications/internal/domain"
 )
 
 type fakePrefs struct {
-	comment       bool
-	commentReply  bool
-	like          bool
-	follow        bool
-	followRequest bool
-	ensured       bool
+	enabled map[string]bool
+	ensured bool
 }
 
-func (f *fakePrefs) EnsureDefaults(_ context.Context, _ uuid.UUID) error {
+func newFakePrefs() *fakePrefs {
+	f := &fakePrefs{enabled: map[string]bool{}}
+	for _, name := range domain.Types {
+		f.enabled[name] = true
+	}
+	return f
+}
+
+func (f *fakePrefs) EnsureDefaults(context.Context, uuid.UUID) error {
 	f.ensured = true
 	return nil
 }
 
-func (f *fakePrefs) List(_ context.Context, _ uuid.UUID) ([]ports.PrefItem, error) {
-	return []ports.PrefItem{
-		{Name: "follow", Title: "follow", Text: "follow", Enabled: f.follow},
-		{Name: "follow_request", Title: "follow_request", Text: "follow_request", Enabled: f.followRequest},
-		{Name: "like", Title: "like", Text: "like", Enabled: f.like},
-	}, nil
-}
+func (f *fakePrefs) List(context.Context, uuid.UUID) ([]ports.PrefItem, error) { return nil, nil }
 
-func (f *fakePrefs) Patch(_ context.Context, _ uuid.UUID, like, follow, followRequest, comment, commentReply *bool) error {
-	if comment != nil {
-		f.comment = *comment
-	}
-	if commentReply != nil {
-		f.commentReply = *commentReply
-	}
-	if like != nil {
-		f.like = *like
-	}
-	if follow != nil {
-		f.follow = *follow
-	}
-	if followRequest != nil {
-		f.followRequest = *followRequest
-	}
+func (f *fakePrefs) Patch(_ context.Context, _ uuid.UUID, enabled map[string]bool) error {
+	maps.Copy(f.enabled, enabled)
 	return nil
 }
 
 func (f *fakePrefs) TypeEnabled(_ context.Context, _ uuid.UUID, name string) (bool, error) {
-	switch name {
-	case "like":
-		return f.like, nil
-	case "follow":
-		return f.follow, nil
-	case "follow_request":
-		return f.followRequest, nil
-	default:
-		return false, nil
-	}
+	return f.enabled[name], nil
 }
 
-func (f *fakePrefs) TypeMeta(_ context.Context, name string) (ports.TypeMeta, error) {
-	return ports.TypeMeta{Name: name, Title: name, Text: name}, nil
-}
-
-func TestUpdatePrefsRejectsUnknownType(t *testing.T) {
+func TestUpdatePrefsRejectsInvalidNames(t *testing.T) {
 	t.Parallel()
-	h := NewUpdatePrefsHandler(&fakePrefs{like: true, follow: true})
-	_, err := h.Handle(context.Background(), uuid.New(), []ports.PrefPatch{
-		{Name: "unknown", Enabled: false},
-	})
-	var field contract.FieldError
-	if !errors.As(err, &field) || field.Field != "name" {
-		t.Fatalf("err = %v", err)
+	for name, items := range map[string][]ports.PrefPatch{
+		"unknown":   {{Name: "unknown"}},
+		"empty":     {{Name: ""}},
+		"duplicate": {{Name: "like"}, {Name: "like", Enabled: true}},
+	} {
+		repo := newFakePrefs()
+		_, err := NewUpdatePrefsHandler(repo).Handle(context.Background(), uuid.New(), items)
+		var field contract.FieldError
+		if !errors.As(err, &field) || field.Field != "name" || repo.ensured {
+			t.Fatalf("%s: err = %v", name, err)
+		}
 	}
 }
 
-func TestUpdatePrefsPatchesKnownType(t *testing.T) {
+func TestUpdatePrefsChangesOnlyTheGivenType(t *testing.T) {
 	t.Parallel()
-	repo := &fakePrefs{like: true, follow: true}
-	h := NewUpdatePrefsHandler(repo)
-	_, err := h.Handle(context.Background(), uuid.New(), []ports.PrefPatch{
-		{Name: "like", Enabled: false},
-	})
-	if err != nil {
-		t.Fatalf("handle: %v", err)
-	}
-	if repo.like || !repo.follow || !repo.ensured {
-		t.Fatalf("repo = %+v", repo)
-	}
-}
-
-func TestUpdateFollowRequestPreference(t *testing.T) {
-	repo := &fakePrefs{like: true, follow: true, followRequest: true}
-	_, err := NewUpdatePrefsHandler(repo).Handle(context.Background(), uuid.New(), []ports.PrefPatch{{Name: "follow_request", Enabled: false}})
-	if err != nil || repo.followRequest || !repo.follow || !repo.like {
-		t.Fatalf("prefs=%+v err=%v", repo, err)
-	}
-}
-
-func TestUpdateCommentPreferences(t *testing.T) {
-	repo := &fakePrefs{like: true, follow: true, comment: true, commentReply: true}
-	h := NewUpdatePrefsHandler(repo)
-	_, err := h.Handle(context.Background(), uuid.New(), []ports.PrefPatch{{Name: "comment", Enabled: false}})
-	if err != nil || repo.comment || !repo.commentReply || !repo.like || !repo.follow {
-		t.Fatalf("prefs=%+v err=%v", repo, err)
-	}
-	_, err = h.Handle(context.Background(), uuid.New(), []ports.PrefPatch{{Name: "comment_reply", Enabled: false}})
-	if err != nil || repo.comment || repo.commentReply {
-		t.Fatalf("prefs=%+v err=%v", repo, err)
+	for _, name := range domain.Types {
+		repo := newFakePrefs()
+		if _, err := NewUpdatePrefsHandler(repo).Handle(context.Background(), uuid.New(), []ports.PrefPatch{{Name: name}}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for other, enabled := range repo.enabled {
+			if enabled != (other != name) {
+				t.Fatalf("patched %s, got %v", name, repo.enabled)
+			}
+		}
 	}
 }

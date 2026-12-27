@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"review-api/internal/modules/notifications/internal/application/command"
+	"review-api/internal/modules/notifications/internal/domain"
 )
 
 type FollowRequestedHandler struct {
@@ -37,5 +38,5 @@ func (h *FollowRequestedHandler) Handle(ctx context.Context, _ string, payload [
 	if err != nil || id == uuid.Nil {
 		return nil
 	}
-	return h.create.Handle(ctx, command.CreateInput{NotificationID: id, ActorID: actor, RecipientID: recipient, TypeName: "follow_request"})
+	return h.create.Handle(ctx, command.CreateInput{NotificationID: id, ActorID: actor, RecipientID: recipient, TypeName: domain.TypeFollowRequest})
 }

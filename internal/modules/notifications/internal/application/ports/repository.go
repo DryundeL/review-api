@@ -24,38 +24,61 @@ type PrefPatch struct {
 type PrefRepository interface {
 	EnsureDefaults(ctx context.Context, userID uuid.UUID) error
 	List(ctx context.Context, userID uuid.UUID) ([]PrefItem, error)
-	Patch(ctx context.Context, userID uuid.UUID, like, follow, followRequest, comment, commentReply *bool) error
+	// Patch sets the given types; absent ones keep their value.
+	Patch(ctx context.Context, userID uuid.UUID, enabled map[string]bool) error
+	// TypeEnabled is false for an unknown type.
 	TypeEnabled(ctx context.Context, userID uuid.UUID, name string) (bool, error)
-	TypeMeta(ctx context.Context, name string) (TypeMeta, error)
 }
 
-type TypeMeta struct {
-	Name    string
-	Title   string
-	Text    string
-	TitleEn string
-	TextEn  string
-}
-
+// Notification is one card of the inbox. Texts are built from it on read, see domain.Body.
 type Notification struct {
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	TypeName string
+	// ActorID is the latest person; nil when the event is anonymous or the account is gone.
+	ActorID *uuid.UUID
+	// Subject is the title of the review or top, or the question of the battle.
+	Subject string
+	Excerpt string
+	// Total is the number of people in the card, for battle votes the votes in the battle.
+	Total int
+
+	ReviewID        *uuid.UUID
 	CommentID       *uuid.UUID
 	ParentCommentID *uuid.UUID
-	ID              uuid.UUID
-	UserID          uuid.UUID
-	TypeName        string
-	Title           string
-	Body            string
-	ActorID         *uuid.UUID
-	ReviewID        *uuid.UUID
-	ReadAt          *time.Time
-	CreatedAt       time.Time
-	// Type holds the current type texts; filled by ListInbox only, for read-time localization.
-	Type TypeMeta
+	ResultID        *uuid.UUID
+	BattleID        *uuid.UUID
+
+	ReadAt *time.Time
+	// CreatedAt is the time of the latest event in the card.
+	CreatedAt time.Time
+	// Actors are the latest people, newest first; filled by ListInbox only.
+	Actors []Actor
+}
+
+type Actor struct {
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	FirstName string    `json:"firstName"`
+	PhotoURL  string    `json:"photoUrl"`
+}
+
+// Grouping tells how an event joins the unread card with the same key.
+type Grouping struct {
+	// Key is empty for events that always get their own card.
+	Key string
+	// ActorID is who caused the event, also when the card must not show it.
+	ActorID uuid.UUID
+	// OncePerActor drops the event when this person was already counted under Key, in read cards too.
+	OncePerActor bool
+	// CountActors adds one to Total of the card; otherwise Total is replaced.
+	CountActors bool
 }
 
 type InboxRepository interface {
-	// Insert returns false when the notification ID already exists.
-	Insert(ctx context.Context, item Notification) (bool, error)
+	// Save adds a card or updates the unread one of the same group. It returns true only for a new
+	// card; an event that was already saved changes nothing.
+	Save(ctx context.Context, item Notification, group Grouping) (bool, error)
 	ListInbox(ctx context.Context, userID uuid.UUID, limit, offset int) ([]Notification, error)
 	UnreadCount(ctx context.Context, userID uuid.UUID) (int64, error)
 	MarkRead(ctx context.Context, userID, id uuid.UUID) error

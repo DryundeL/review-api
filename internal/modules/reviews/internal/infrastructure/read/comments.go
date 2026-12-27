@@ -97,10 +97,10 @@ func (r *ReviewRepository) ListComments(ctx context.Context, reviewID uuid.UUID,
 
 func (r *ReviewRepository) CommentNotificationRef(ctx context.Context, commentID uuid.UUID) (contract.CommentNotificationRef, error) {
 	var ref contract.CommentNotificationRef
-	err := r.commentRow(ctx, `SELECT c.review_id,r.title,c.author_id,c.parent_id,COALESCE(p.author_id,r.author_id)
+	err := r.commentRow(ctx, `SELECT c.review_id,r.title,c.author_id,c.parent_id,COALESCE(p.author_id,r.author_id),c.body
         FROM review_comments c JOIN reviews r ON r.id=c.review_id AND r.status='published'
         LEFT JOIN review_comments p ON p.review_id=c.review_id AND p.id=c.parent_id WHERE c.id=$1`, commentID).
-		Scan(&ref.ReviewID, &ref.ReviewTitle, &ref.AuthorID, &ref.ParentID, &ref.RecipientID)
+		Scan(&ref.ReviewID, &ref.ReviewTitle, &ref.AuthorID, &ref.ParentID, &ref.RecipientID, &ref.Body)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ref, contract.ErrNotFound
 	}

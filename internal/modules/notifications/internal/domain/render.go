@@ -1,77 +1,187 @@
 package domain
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"review-api/internal/platform/i18n"
 )
 
-// RenderBody appends dynamic actor/review details to the type template text.
-func RenderBody(baseText, actorLabel, reviewTitle string) string {
-	baseText = strings.TrimSpace(baseText)
-	actorLabel = strings.TrimSpace(actorLabel)
-	reviewTitle = strings.TrimSpace(reviewTitle)
+// Notification types; names match notification_types.name.
+const (
+	TypeLike           = "like"
+	TypeListLike       = "list_like"
+	TypeBattleVote     = "battle_vote"
+	TypeComment        = "comment"
+	TypeCommentReply   = "comment_reply"
+	TypeFollow         = "follow"
+	TypeFollowRequest  = "follow_request"
+	TypeFollowApproved = "follow_approved"
+)
 
-	var b strings.Builder
-	b.WriteString(baseText)
-	if actorLabel == "" && reviewTitle == "" {
-		return b.String()
-	}
-	b.WriteString(": ")
-	if actorLabel != "" {
-		b.WriteString(actorLabel)
-	}
-	if reviewTitle != "" {
-		if actorLabel != "" {
-			b.WriteString(" · ")
+// Types lists every type a user can turn on and off.
+var Types = []string{
+	TypeLike, TypeListLike, TypeBattleVote, TypeComment, TypeCommentReply,
+	TypeFollow, TypeFollowRequest, TypeFollowApproved,
+}
+
+// Facts are what a text is built from.
+type Facts struct {
+	Type string
+	// Actor is the display name of the latest person; empty when the account is gone.
+	Actor string
+	// Subject is the title of the review or top, or the question of the battle.
+	Subject string
+	// Count is the number of people in the card, for TypeBattleVote the votes in the battle.
+	Count int
+}
+
+// Title is the short heading of a notification.
+func Title(l i18n.Locale, f Facts) string {
+	switch f.Type {
+	case TypeLike:
+		return i18n.Pick(l, "Лайк обзору", "Review like")
+	case TypeListLike:
+		return i18n.Pick(l, "Лайк топу", "Top like")
+	case TypeBattleVote:
+		return i18n.Pick(l, "Голоса в битве", "Battle votes")
+	case TypeComment:
+		return i18n.Pick(l, "Комментарий", "Comment")
+	case TypeCommentReply:
+		return i18n.Pick(l, "Ответ", "Reply")
+	case TypeFollow:
+		if f.Count > 1 {
+			return i18n.Pick(l, "Новые подписчики", "New followers")
 		}
-		b.WriteString("«")
-		b.WriteString(reviewTitle)
-		b.WriteString("»")
+		return i18n.Pick(l, "Новый подписчик", "New follower")
+	case TypeFollowRequest:
+		return i18n.Pick(l, "Заявка на подписку", "Follow request")
+	case TypeFollowApproved:
+		return i18n.Pick(l, "Заявка принята", "Request accepted")
+	default:
+		return i18n.Pick(l, "Уведомление", "Notification")
 	}
-	return truncateBody(b.String())
 }
 
-// LocalizeBody swaps the type template prefix of a stored body for its translation.
-// Stored bodies are rendered from the Russian template; a body that no longer starts with it
-// (the template was edited later) is returned unchanged.
-func LocalizeBody(body, baseText, localizedBase string) string {
-	baseText = strings.TrimSpace(baseText)
-	localizedBase = strings.TrimSpace(localizedBase)
-	if baseText == "" || localizedBase == "" {
-		return body
+// Body is the full sentence of a notification. It starts with the actor except for battle votes,
+// which are anonymous.
+func Body(l i18n.Locale, f Facts) string {
+	if l == i18n.EN {
+		return bodyEN(f)
 	}
-	rest, ok := strings.CutPrefix(body, baseText)
-	if !ok {
-		return body
-	}
-	return truncateBody(localizedBase + englishQuotes(rest))
+	return bodyRU(f)
 }
 
-// englishQuotes turns the trailing «review title» added by RenderBody into “review title”.
-func englishQuotes(rest string) string {
-	if !strings.HasSuffix(rest, "»") {
-		return rest
+func bodyRU(f Facts) string {
+	who := f.Actor
+	if who == "" {
+		who = "Кто-то"
 	}
-	start := -1
-	if i := strings.LastIndex(rest, " · «"); i >= 0 {
-		start = i + len(" · ")
-	} else if strings.HasPrefix(rest, ": «") {
-		start = len(": ")
-	}
-	if start < 0 {
-		return rest
-	}
-	title := rest[start+len("«") : len(rest)-len("»")]
-	return rest[:start] + "“" + title + "”"
-}
-
-func truncateBody(out string) string {
-	if len(out) > 512 {
-		end := 512
-		for !utf8.RuneStart(out[end]) {
-			end--
+	// verb agrees with the number of people; the present tense needs no gender.
+	verb := func(one, many string) string {
+		if f.Count > 1 {
+			return who + " и ещё " + strconv.Itoa(f.Count-1) + " " + many
 		}
-		return out[:end]
+		return who + " " + one
 	}
-	return out
+	object := func(named, unnamed string) string {
+		if f.Subject == "" {
+			return " " + unnamed
+		}
+		return " " + named + " «" + f.Subject + "»"
+	}
+	switch f.Type {
+	case TypeLike:
+		return verb("ставит лайк", "ставят лайк") + object("обзору", "вашему обзору")
+	case TypeListLike:
+		return verb("ставит лайк", "ставят лайк") + object("топу", "вашему топу")
+	case TypeBattleVote:
+		if f.Count <= 1 {
+			return "В" + object("битве", "вашей битве") + " первый голос"
+		}
+		return "В" + object("битве", "вашей битве") + " уже " + strconv.Itoa(f.Count) + " " + pluralRU(f.Count, "голос", "голоса", "голосов")
+	case TypeComment:
+		return who + " комментирует" + object("обзор", "ваш обзор")
+	case TypeCommentReply:
+		return who + " отвечает на ваш комментарий"
+	case TypeFollow:
+		return verb("подписывается на вас", "подписываются на вас")
+	case TypeFollowRequest:
+		return who + " хочет подписаться на вас"
+	case TypeFollowApproved:
+		return who + " принимает вашу заявку"
+	default:
+		return "Новое уведомление"
+	}
+}
+
+func bodyEN(f Facts) string {
+	who := f.Actor
+	if who == "" {
+		who = "Someone"
+	}
+	people := who
+	switch {
+	case f.Count == 2:
+		people += " and 1 other"
+	case f.Count > 2:
+		people += " and " + strconv.Itoa(f.Count-1) + " others"
+	}
+	subject := ""
+	if f.Subject != "" {
+		subject = " “" + f.Subject + "”"
+	}
+	switch f.Type {
+	case TypeLike:
+		return people + " liked your review" + subject
+	case TypeListLike:
+		return people + " liked your top" + subject
+	case TypeBattleVote:
+		if f.Count <= 1 {
+			return "First vote in your battle" + subject
+		}
+		return strconv.Itoa(f.Count) + " votes in your battle" + subject
+	case TypeComment:
+		return who + " commented on your review" + subject
+	case TypeCommentReply:
+		return who + " replied to your comment"
+	case TypeFollow:
+		return people + " followed you"
+	case TypeFollowRequest:
+		return who + " wants to follow you"
+	case TypeFollowApproved:
+		return who + " accepted your follow request"
+	default:
+		return "New notification"
+	}
+}
+
+func pluralRU(n int, one, few, many string) string {
+	switch {
+	case n%10 == 1 && n%100 != 11:
+		return one
+	case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
+		return few
+	default:
+		return many
+	}
+}
+
+const (
+	maxExcerptRunes = 140
+	hiddenSpoiler   = "▒▒▒"
+)
+
+// spoilerMarkup also matches a spoiler that is never closed: hiding too much is the safe side.
+var spoilerMarkup = regexp.MustCompile(`(?s)\|\|.+?(\|\||$)`)
+
+// Excerpt is the beginning of a comment on one line, with ||spoilers|| hidden.
+func Excerpt(text string) string {
+	text = spoilerMarkup.ReplaceAllString(text, hiddenSpoiler)
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) <= maxExcerptRunes {
+		return string(runes)
+	}
+	return strings.TrimSpace(string(runes[:maxExcerptRunes-1])) + "…"
 }

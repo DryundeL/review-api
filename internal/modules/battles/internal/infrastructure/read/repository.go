@@ -53,6 +53,23 @@ func (r *Repository) Battle(ctx context.Context, id, viewerID uuid.UUID) (ports.
 	return v, nil
 }
 
+// PublicRef reads a battle that everyone can open.
+func (r *Repository) PublicRef(ctx context.Context, id uuid.UUID) (contract.BattleRef, error) {
+	const q = `
+		SELECT id, author_id, question, votes_count
+		FROM battles
+		WHERE id = $1 AND deleted_at IS NULL AND moderation_hidden_at IS NULL`
+	var ref contract.BattleRef
+	err := r.pool.QueryRow(ctx, q, id).Scan(&ref.ID, &ref.AuthorID, &ref.Question, &ref.VotesCount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return contract.BattleRef{}, contract.ErrNotFound
+	}
+	if err != nil {
+		return contract.BattleRef{}, fmt.Errorf("read battle ref: %w", err)
+	}
+	return ref, nil
+}
+
 func (r *Repository) List(ctx context.Context, q ports.ListQuery) ([]ports.BattleView, error) {
 	args := []any{q.ViewerID}
 	arg := func(v any) string {

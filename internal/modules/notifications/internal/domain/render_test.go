@@ -1,58 +1,78 @@
 package domain
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"review-api/internal/platform/i18n"
 )
 
-func TestRenderBodyPreservesUnicodeWhenTruncated(t *testing.T) {
-	got := RenderBody("Ответ", "@user", strings.Repeat("🙂", 256))
-	if !utf8.ValidString(got) || utf8.RuneCountInString(got) > 512 {
-		t.Fatalf("invalid notification text: bytes=%d runes=%d", len(got), utf8.RuneCountInString(got))
-	}
-}
-
-func TestRenderBody(t *testing.T) {
+func TestBody(t *testing.T) {
 	t.Parallel()
-	got := RenderBody("Новый лайк на ваш обзор", "@ann", "Neon")
-	want := "Новый лайк на ваш обзор: @ann · «Neon»"
-	if got != want {
-		t.Fatalf("got %q want %q", got, want)
-	}
-	got = RenderBody("Новый подписчик", "@bob", "")
-	want = "Новый подписчик: @bob"
-	if got != want {
-		t.Fatalf("got %q want %q", got, want)
-	}
-}
-
-func TestLocalizeBody(t *testing.T) {
-	t.Parallel()
-	const ru, en = "Новый лайк на ваш обзор", "New like on your review"
-	cases := []struct{ body, want string }{
-		{RenderBody(ru, "@ann", "Neon"), "New like on your review: @ann · “Neon”"},
-		{RenderBody(ru, "", "Neon"), "New like on your review: “Neon”"},
-		{RenderBody(ru, "@ann", ""), "New like on your review: @ann"},
-		{RenderBody(ru, "", ""), en},
-		// The Russian template was edited after the row was stored: keep the stored text.
-		{"Старый текст: @ann", "Старый текст: @ann"},
-	}
-	for _, tc := range cases {
-		if got := LocalizeBody(tc.body, ru, en); got != tc.want {
-			t.Errorf("LocalizeBody(%q) = %q, want %q", tc.body, got, tc.want)
+	for _, tc := range []struct {
+		facts  Facts
+		ru, en string
+	}{
+		{Facts{TypeLike, "@ann", "Дюна", 1}, "@ann ставит лайк обзору «Дюна»", "@ann liked your review “Дюна”"},
+		{Facts{TypeLike, "@ann", "Дюна", 2}, "@ann и ещё 1 ставят лайк обзору «Дюна»", "@ann and 1 other liked your review “Дюна”"},
+		{Facts{TypeLike, "@ann", "Дюна", 5}, "@ann и ещё 4 ставят лайк обзору «Дюна»", "@ann and 4 others liked your review “Дюна”"},
+		{Facts{TypeLike, "", "", 1}, "Кто-то ставит лайк вашему обзору", "Someone liked your review"},
+		{Facts{TypeListLike, "@ann", "Топ", 1}, "@ann ставит лайк топу «Топ»", "@ann liked your top “Топ”"},
+		{Facts{TypeBattleVote, "", "Кто?", 1}, "В битве «Кто?» первый голос", "First vote in your battle “Кто?”"},
+		{Facts{TypeBattleVote, "", "Кто?", 2}, "В битве «Кто?» уже 2 голоса", "2 votes in your battle “Кто?”"},
+		{Facts{TypeBattleVote, "", "Кто?", 11}, "В битве «Кто?» уже 11 голосов", "11 votes in your battle “Кто?”"},
+		{Facts{TypeBattleVote, "", "Кто?", 12}, "В битве «Кто?» уже 12 голосов", "12 votes in your battle “Кто?”"},
+		{Facts{TypeBattleVote, "", "Кто?", 21}, "В битве «Кто?» уже 21 голос", "21 votes in your battle “Кто?”"},
+		{Facts{TypeComment, "@ann", "Дюна", 1}, "@ann комментирует обзор «Дюна»", "@ann commented on your review “Дюна”"},
+		{Facts{TypeCommentReply, "@ann", "Дюна", 1}, "@ann отвечает на ваш комментарий", "@ann replied to your comment"},
+		{Facts{TypeFollow, "@ann", "", 1}, "@ann подписывается на вас", "@ann followed you"},
+		{Facts{TypeFollow, "@ann", "", 5}, "@ann и ещё 4 подписываются на вас", "@ann and 4 others followed you"},
+		{Facts{TypeFollowRequest, "@ann", "", 1}, "@ann хочет подписаться на вас", "@ann wants to follow you"},
+		{Facts{TypeFollowApproved, "@ann", "", 1}, "@ann принимает вашу заявку", "@ann accepted your follow request"},
+	} {
+		if got := Body(i18n.RU, tc.facts); got != tc.ru {
+			t.Errorf("ru: got %q want %q", got, tc.ru)
+		}
+		if got := Body(i18n.EN, tc.facts); got != tc.en {
+			t.Errorf("en: got %q want %q", got, tc.en)
 		}
 	}
-	if got := LocalizeBody("Новый подписчик: @bob", "Новый подписчик", ""); got != "Новый подписчик: @bob" {
-		t.Fatalf("missing translation must keep body, got %q", got)
+}
+
+// The current app rejects the whole list when a title is longer than 128 or a body is longer
+// than 1024 characters.
+func TestEveryTypeHasTextsWithinLimits(t *testing.T) {
+	t.Parallel()
+	for _, name := range Types {
+		f := Facts{Type: name, Actor: strings.Repeat("a", 64), Subject: strings.Repeat("я", 256), Count: 1_000_000}
+		for _, l := range []i18n.Locale{i18n.RU, i18n.EN} {
+			title, body := Title(l, f), Body(l, f)
+			if title == "" || utf8.RuneCountInString(title) > 128 || body == "" || utf8.RuneCountInString(body) > 1024 {
+				t.Errorf("%s/%s: title=%q body=%q", name, l, title, body)
+			}
+			if title == Title(l, Facts{}) || body == Body(l, Facts{}) {
+				t.Errorf("%s/%s has no text of its own", name, l)
+			}
+		}
+	}
+	if len(slices.Compact(slices.Sorted(slices.Values(Types)))) != len(Types) {
+		t.Fatal("duplicate type")
 	}
 }
 
-func TestLocalizeBodyStaysWithinLimit(t *testing.T) {
+func TestExcerpt(t *testing.T) {
 	t.Parallel()
-	body := RenderBody("Ответ", "@user", strings.Repeat("🙂", 256))
-	got := LocalizeBody(body, "Ответ", strings.Repeat("Reply ", 20))
-	if !utf8.ValidString(got) || len(got) > 512 {
-		t.Fatalf("invalid text: bytes=%d", len(got))
+	for in, want := range map[string]string{
+		"  Привет,\n\n мир ":            "Привет, мир",
+		"Финал: ||все\nумрут|| и ||x||": "Финал: ▒▒▒ и ▒▒▒",
+		"Финал: ||все умрут":            "Финал: ▒▒▒",
+		strings.Repeat("🙂", 140):        strings.Repeat("🙂", 140),
+		strings.Repeat("🙂", 141):        strings.Repeat("🙂", 139) + "…",
+	} {
+		if got := Excerpt(in); got != want {
+			t.Errorf("Excerpt(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

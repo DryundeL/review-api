@@ -65,6 +65,7 @@ type Dependencies struct {
 }
 
 type Module struct {
+	refs           *read.Repository
 	createTemplate *command.CreateTemplateHandler
 	saveTemplate   *command.SaveTemplateHandler
 	templateState  *command.TemplateStateHandler
@@ -93,6 +94,7 @@ func New(deps Dependencies) *Module {
 	catalog := catalogAdapter{deps.Catalog}
 	types := typesAdapter{deps.Reviews}
 	return &Module{
+		refs:           reader,
 		createTemplate: command.NewCreateTemplateHandler(writer, types, tx, deps.TemplateQuota),
 		saveTemplate:   command.NewSaveTemplateHandler(writer, catalog, imagesAdapter{deps.Images}, types, tx),
 		templateState:  command.NewTemplateStateHandler(writer, catalog, tx),
@@ -125,6 +127,15 @@ func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) 
 		Users: m.users, ReportLimiter: m.reportLimiter,
 	})
 	listshttp.Register(g, h, m.admin, m.auth, m.guestViews, profileAccess)
+}
+
+// PublicResultRef returns a published, public result that is neither deleted nor hidden, nor is
+// its template (notification consumers).
+func (m *Module) PublicResultRef(ctx context.Context, id uuid.UUID) (contract.ResultRef, error) {
+	if m == nil || m.refs == nil || id == uuid.Nil {
+		return contract.ResultRef{}, contract.ErrNotFound
+	}
+	return m.refs.PublicResultRef(ctx, id)
 }
 
 func reportsPerHour(n int) int {

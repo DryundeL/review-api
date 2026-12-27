@@ -63,6 +63,7 @@ type Dependencies struct {
 
 type Module struct {
 	handler *battleshttp.Handler
+	refs    *read.Repository
 	auth    echo.MiddlewareFunc
 	admin   echo.MiddlewareFunc
 }
@@ -84,6 +85,7 @@ func New(deps Dependencies) *Module {
 			Users:         deps.Users,
 			ReportLimiter: reportLimiter{deps.Redis},
 		}),
+		refs:  reader,
 		auth:  deps.Auth,
 		admin: deps.Admin,
 	}
@@ -93,6 +95,14 @@ func (m *Module) Name() string { return "battles" }
 
 func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) {
 	battleshttp.Register(g, m.handler, m.admin, m.auth, profileAccess)
+}
+
+// PublicBattleRef returns a battle that is neither deleted nor hidden (notification consumers).
+func (m *Module) PublicBattleRef(ctx context.Context, id uuid.UUID) (contract.BattleRef, error) {
+	if m == nil || m.refs == nil || id == uuid.Nil {
+		return contract.BattleRef{}, contract.ErrNotFound
+	}
+	return m.refs.PublicRef(ctx, id)
 }
 
 // reportLimiter caps reports per user and hour, on top of the per-IP limit of the API.

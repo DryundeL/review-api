@@ -72,28 +72,28 @@ func (r *Repository) Insert(ctx context.Context, b domain.Battle) error {
 	return nil
 }
 
-func (r *Repository) LockOpen(ctx context.Context, id uuid.UUID) error {
+func (r *Repository) LockOpen(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	tx, ok := transaction.TxFromContext(ctx)
 	if !ok {
-		return contract.ErrInvalid
+		return uuid.Nil, contract.ErrInvalid
 	}
-	var found uuid.UUID
+	var authorID uuid.UUID
 	err := tx.QueryRow(ctx, `
-		SELECT id FROM battles
+		SELECT author_id FROM battles
 		WHERE id = $1 AND deleted_at IS NULL AND moderation_hidden_at IS NULL
-		FOR NO KEY UPDATE`, id).Scan(&found)
+		FOR NO KEY UPDATE`, id).Scan(&authorID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return contract.ErrNotFound
+		return uuid.Nil, contract.ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("lock battle: %w", err)
+		return uuid.Nil, fmt.Errorf("lock battle: %w", err)
 	}
-	return nil
+	return authorID, nil
 }
 
 // SetVote relies on the exclusive lock of LockOpen: votes in one battle are serialized,
 // so the previous vote read here cannot change before the counters are adjusted.
-func (r *Repository) SetVote(ctx context.Context, battleID, userID, optionID uuid.UUID) error {
+func (r *Repository) SetVote(ctx context.Context, battleID, userID, optionID uuid.UUID) (bool, error) {
 	var known bool
 	var previous *uuid.UUID
 	err := r.queryRow(ctx, `
@@ -101,32 +101,32 @@ func (r *Repository) SetVote(ctx context.Context, battleID, userID, optionID uui
 			(SELECT option_id FROM battle_votes WHERE battle_id = $1 AND user_id = $2)`,
 		battleID, userID, optionID).Scan(&known, &previous)
 	if err != nil {
-		return fmt.Errorf("read battle vote: %w", err)
+		return false, fmt.Errorf("read battle vote: %w", err)
 	}
 	if !known {
-		return contract.Field("optionId", contract.ReasonInvalid)
+		return false, contract.Field("optionId", contract.ReasonInvalid)
 	}
 	if previous != nil && *previous == optionID {
-		return nil
+		return false, nil
 	}
 	if _, err := r.exec(ctx, `
 		INSERT INTO battle_votes (battle_id, user_id, option_id) VALUES ($1, $2, $3)
 		ON CONFLICT (battle_id, user_id) DO UPDATE SET option_id = EXCLUDED.option_id, updated_at = NOW()`,
 		battleID, userID, optionID); err != nil {
-		return fmt.Errorf("store battle vote: %w", err)
+		return false, fmt.Errorf("store battle vote: %w", err)
 	}
 	if _, err := r.exec(ctx, `
 		UPDATE battle_options SET votes_count = votes_count + CASE WHEN id = $2 THEN 1 ELSE -1 END
 		WHERE battle_id = $1 AND (id = $2 OR id = $3)`, battleID, optionID, previous); err != nil {
-		return fmt.Errorf("update battle option votes: %w", err)
+		return false, fmt.Errorf("update battle option votes: %w", err)
 	}
 	if previous != nil {
-		return nil
+		return false, nil
 	}
 	if _, err := r.exec(ctx, `UPDATE battles SET votes_count = votes_count + 1 WHERE id = $1`, battleID); err != nil {
-		return fmt.Errorf("update battle votes: %w", err)
+		return false, fmt.Errorf("update battle votes: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 func (r *Repository) SoftDelete(ctx context.Context, id, authorID uuid.UUID) error {

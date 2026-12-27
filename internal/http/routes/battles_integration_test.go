@@ -325,6 +325,19 @@ func TestBattlesHTTPIntegration(t *testing.T) {
 		t.Fatalf("after change = %+v", voted)
 	}
 
+	// One event per battle and per first vote; a repeated or changed vote adds none.
+	if n := count(`SELECT COUNT(*) FROM outbox_messages WHERE event_name = 'battle.published'
+		AND aggregate_id = $1 AND payload = jsonb_build_object('id', $1::text, 'authorId', $2::text)`, battle.ID, alice.String()); n != 1 {
+		t.Fatalf("published events = %d", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM outbox_messages WHERE event_name = 'battle.voted'
+		AND payload = jsonb_build_object('battleId', $1::text, 'authorId', $2::text, 'userId', $3::text)`, battle.ID, alice.String(), ids[1].String()); n != 1 {
+		t.Fatalf("vote events = %d", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM outbox_messages WHERE event_name LIKE 'battle.%'`); n != 3 {
+		t.Fatalf("battle events = %d", n)
+	}
+
 	// Votes per option are hidden from guests and non-voters everywhere.
 	hidden := func(where string, b battleObject) {
 		t.Helper()

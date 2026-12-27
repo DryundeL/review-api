@@ -16,11 +16,13 @@ import (
 	"review-api/internal/modules/battles/internal/application/ports"
 	"review-api/internal/modules/battles/internal/application/query"
 	battleshttp "review-api/internal/modules/battles/internal/delivery/http"
+	outboxpub "review-api/internal/modules/battles/internal/infrastructure/outbox"
 	"review-api/internal/modules/battles/internal/infrastructure/read"
 	"review-api/internal/modules/battles/internal/infrastructure/write"
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	mediacontract "review-api/internal/modules/media/contract"
 	reviewscontract "review-api/internal/modules/reviews/contract"
+	"review-api/internal/platform/outbox"
 	"review-api/internal/platform/ratelimit"
 	"review-api/internal/platform/transaction"
 )
@@ -69,10 +71,11 @@ func New(deps Dependencies) *Module {
 	writer := write.NewRepository(deps.Pool)
 	reader := read.NewRepository(deps.Pool)
 	tx := transaction.NewPgxManager(deps.Pool)
+	pub := outboxpub.New(outbox.NewStore(deps.Pool))
 	return &Module{
 		handler: battleshttp.NewHandler(battleshttp.Deps{
-			Create:        command.NewCreateHandler(writer, catalogAdapter{deps.Catalog}, imagesAdapter{deps.Images}, tx),
-			Vote:          command.NewVoteHandler(writer, tx),
+			Create:        command.NewCreateHandler(writer, catalogAdapter{deps.Catalog}, imagesAdapter{deps.Images}, pub, tx),
+			Vote:          command.NewVoteHandler(writer, pub, tx),
 			Delete:        command.NewDeleteHandler(writer),
 			Reports:       command.NewReportHandler(reader, writer, reasonsAdapter{deps.Reviews}),
 			Moderation:    command.NewModerationHandler(writer),

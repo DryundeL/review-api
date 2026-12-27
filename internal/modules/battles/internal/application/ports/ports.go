@@ -19,11 +19,17 @@ type Writer interface {
 	CountSince(ctx context.Context, authorID uuid.UUID, since time.Time) (int, error)
 	Insert(ctx context.Context, b domain.Battle) error
 	// LockOpen locks a battle that is neither deleted nor hidden; contract.ErrNotFound otherwise.
-	LockOpen(ctx context.Context, id uuid.UUID) error
+	LockOpen(ctx context.Context, id uuid.UUID) (authorID uuid.UUID, err error)
 	// SetVote stores or moves the user's vote and adjusts the counters. It requires LockOpen.
-	SetVote(ctx context.Context, battleID, userID, optionID uuid.UUID) error
+	// first reports that the user had no vote in this battle before.
+	SetVote(ctx context.Context, battleID, userID, optionID uuid.UUID) (first bool, err error)
 	// SoftDelete deletes the author's battle; contract.ErrNotFound if it is missing or foreign.
 	SoftDelete(ctx context.Context, id, authorID uuid.UUID) error
+}
+
+// Publisher stores an outbox event in the caller's transaction.
+type Publisher interface {
+	Publish(ctx context.Context, eventName, aggregateID string, payload any) error
 }
 
 type ModerationWriter interface {

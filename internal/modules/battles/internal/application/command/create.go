@@ -28,20 +28,23 @@ type OptionInput struct {
 }
 
 type CreateHandler struct {
-	repo    ports.Writer
-	catalog ports.Catalog
-	images  ports.Images
-	tx      transaction.Manager
+	repo      ports.Writer
+	catalog   ports.Catalog
+	images    ports.Images
+	publisher ports.Publisher
+	tx        transaction.Manager
 }
 
-func NewCreateHandler(repo ports.Writer, catalog ports.Catalog, images ports.Images, tx transaction.Manager) *CreateHandler {
-	return &CreateHandler{repo: repo, catalog: catalog, images: images, tx: tx}
+func NewCreateHandler(
+	repo ports.Writer, catalog ports.Catalog, images ports.Images, publisher ports.Publisher, tx transaction.Manager,
+) *CreateHandler {
+	return &CreateHandler{repo: repo, catalog: catalog, images: images, publisher: publisher, tx: tx}
 }
 
 // Handle publishes a battle and returns its id. Images are attached in the same transaction,
 // so a rejected battle leaves the uploads unattached.
 func (h *CreateHandler) Handle(ctx context.Context, authorID uuid.UUID, question string, in []OptionInput) (uuid.UUID, error) {
-	if h == nil || h.repo == nil || h.catalog == nil || h.images == nil || h.tx == nil || authorID == uuid.Nil {
+	if h == nil || h.repo == nil || h.catalog == nil || h.images == nil || h.publisher == nil || h.tx == nil || authorID == uuid.Nil {
 		return uuid.Nil, contract.ErrInvalid
 	}
 	// Bound the input before any lookup; the domain repeats the check.
@@ -77,7 +80,12 @@ func (h *CreateHandler) Handle(ctx context.Context, authorID uuid.UUID, question
 		if err != nil {
 			return err
 		}
-		return h.repo.Insert(txCtx, b)
+		if err := h.repo.Insert(txCtx, b); err != nil {
+			return err
+		}
+		return h.publisher.Publish(txCtx, contract.EventPublished, id.String(), map[string]string{
+			"id": id.String(), "authorId": authorID.String(),
+		})
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("create battle: %w", err)

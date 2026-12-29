@@ -131,8 +131,8 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 	exec(`INSERT INTO battle_options (battle_id, id, position, title, image_url) VALUES ($1, gen_random_uuid(), 0, 'A', '/a')`, battle)
 	exec(`INSERT INTO follows (follower_id, followee_id) VALUES ($1, $2), ($2, $1)`, alice, bob)
 	exec(`INSERT INTO follow_requests (follower_id, followee_id) VALUES ($1, $2)`, alice, bob)
-	exec(`INSERT INTO gamification_profiles (user_id, equipped_avatar_frame, equipped_nameplate, equipped_badge)
-		VALUES ($1, 'frame_gold', 'ultimate_emerald_nameplate', 'badge_manga')`, alice)
+	exec(`INSERT INTO gamification_profiles (user_id, equipped_avatar_frame, equipped_backdrop, equipped_nameplate, equipped_badge)
+		VALUES ($1, 'frame_gold', 'backdrop_stars', 'ultimate_emerald_nameplate', 'badge_manga')`, alice)
 	exec(`INSERT INTO ultimate_payments (provider, payment_id, user_id, amount, currency, paid_at, expires_at)
 		VALUES ('yookassa', 'p1', $1, 9900, 'RUB', now() - interval '30 days', now() + interval '1 day')`, alice)
 
@@ -173,8 +173,8 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 		path        string
 		authors     int
 		noNameplate bool
-		// search review hits have always carried the frame as a code
-		frame string
+		// checked where set: not every author object has a backdrop
+		backdrop string
 	}{
 		{path: "/feed", authors: 3},
 		{path: "/reviews/" + review.String(), authors: 1},
@@ -182,7 +182,7 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 		{path: "/media-objects/manga/" + work.String() + "/top-reviews", authors: 1},
 		{path: "/profiles/" + alice.String() + "/reviews", authors: 1},
 		{path: "/reviews/" + review.String() + "/comments", authors: 1},
-		{path: "/search?q=Berserk", authors: 1, frame: "frame_gold"},
+		{path: "/search?q=Berserk", authors: 1, backdrop: "/storage/gamification/backdrop_stars.webp"},
 		{path: "/search?q=alice", authors: 1},
 		{path: "/search/trends?tab=authors", authors: 1},
 		{path: "/list-templates", authors: 1},
@@ -212,8 +212,8 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 				continue
 			}
 			want := map[string]any{"avatarFrame": frame, "nameplate": nil, "badge": nil}
-			if tc.frame != "" {
-				want["avatarFrame"] = tc.frame
+			if tc.backdrop != "" {
+				want["backdrop"] = tc.backdrop
 			}
 			if active {
 				want["badge"] = badge

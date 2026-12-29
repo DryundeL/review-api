@@ -175,7 +175,9 @@ func (h *Handler) Search(c echo.Context) error {
 	for _, r := range result.Reviews {
 		reviews = append(reviews, reviewHitJSON{
 			ID: r.ID.String(), Title: r.Title, AuthorID: r.AuthorID.String(), Username: r.Username,
-			PhotoURL: r.PhotoURL, AvatarFrame: r.AvatarFrame, Backdrop: r.Backdrop,
+			PhotoURL:    r.PhotoURL,
+			AvatarFrame: gamificationcontract.CosmeticURL(r.AvatarFrame),
+			Backdrop:    gamificationcontract.CosmeticURL(r.Backdrop),
 			Nameplate:   gamificationcontract.CosmeticURL(r.Nameplate),
 			Badge:       gamificationcontract.CosmeticURL(r.Badge),
 			MediaObject: mediaRefToJSON(locale, r.MediaObject),

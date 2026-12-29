@@ -65,23 +65,23 @@ func (r *Repository) TopAuthors(ctx context.Context, viewerID uuid.UUID, limit i
 		SELECT t.id, t.username, t.first_name, t.photo_url, t.followers_count, t.is_following,
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM (
-		SELECT u.id,
-			COALESCE(u.username, '') AS username,
-			u.first_name,
-			COALESCE(u.photo_url, '') AS photo_url,
-			COUNT(f.follower_id)::bigint AS followers_count,
-			(
-				$1::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
-				AND EXISTS (
-					SELECT 1 FROM follows me
-					WHERE me.follower_id = $1 AND me.followee_id = u.id
-				)
-			) AS is_following
-		FROM users u
-		LEFT JOIN follows f ON f.followee_id = u.id
-		GROUP BY u.id
-		ORDER BY followers_count DESC, COALESCE(u.username, '') ASC, u.id ASC
-		LIMIT $2
+			SELECT u.id,
+				COALESCE(u.username, '') AS username,
+				u.first_name,
+				COALESCE(u.photo_url, '') AS photo_url,
+				COUNT(f.follower_id)::bigint AS followers_count,
+				(
+					$1::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
+					AND EXISTS (
+						SELECT 1 FROM follows me
+						WHERE me.follower_id = $1 AND me.followee_id = u.id
+					)
+				) AS is_following
+			FROM users u
+			LEFT JOIN follows f ON f.followee_id = u.id
+			GROUP BY u.id
+			ORDER BY followers_count DESC, COALESCE(u.username, '') ASC, u.id ASC
+			LIMIT $2
 		) t
 		LEFT JOIN author_cosmetics ac ON ac.user_id = t.id
 		ORDER BY t.followers_count DESC, t.username ASC, t.id ASC

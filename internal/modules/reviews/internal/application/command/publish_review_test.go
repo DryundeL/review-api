@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -45,20 +46,36 @@ func (editorFakeReader) Editor(context.Context, uuid.UUID, uuid.UUID) (ports.Edi
 	return ports.EditorReview{}, nil
 }
 
+func (r *editorFakeRepo) Create(_ context.Context, item domain.Review) (bool, error) {
+	r.review = item
+	return true, nil
+}
+
+func (editorFakeReader) EditorByMedia(context.Context, uuid.UUID, catalogcontract.Key) (ports.EditorReview, error) {
+	return ports.EditorReview{}, nil
+}
+
+type fakeUltimate struct {
+	active bool
+	err    error
+}
+
+func (f *fakeUltimate) IsUltimate(context.Context, uuid.UUID) (bool, error) { return f.active, f.err }
+
 func ptr(v int16) *int16 { return &v }
 
 func TestEditorLifecycle(t *testing.T) {
 	ctx := context.Background()
 	author := uuid.New()
 	media := catalogcontract.Key{Type: "anime_series", ID: uuid.New()}
-	item, err := domain.NewReview(author, media, domain.Draft{})
+	item, err := domain.NewReview(author, media, domain.Draft{}, domain.MaxBodyLen)
 	if err != nil {
 		t.Fatal(err)
 	}
 	repo := &editorFakeRepo{}
 	repo.review = item
 	pub := &reportFakePublisher{}
-	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{})
+	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{}, nil)
 	publish := NewPublishReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, pub)
 
 	if _, err := save.Handle(ctx, item.ID, uuid.New(), 1, domain.Draft{}); !errors.Is(err, contract.ErrNotFound) {
@@ -108,5 +125,68 @@ func TestEditorLifecycle(t *testing.T) {
 	}
 	if repo.public.Body != "<p>правка</p>" || len(pub.events) != 1 {
 		t.Fatalf("update must replace content without new events: %+v %v", repo.public, pub.events)
+	}
+}
+
+func TestUltimateBodyLimit(t *testing.T) {
+	ctx := context.Background()
+	author := uuid.New()
+	media := catalogcontract.Key{Type: "movie", ID: uuid.New()}
+	long := func(n int) domain.Draft { return domain.Draft{Rating: ptr(8), Body: strings.Repeat("я", n)} }
+	tooLong := func(err error) {
+		t.Helper()
+		var field contract.FieldError
+		if !errors.As(err, &field) || field.Field != "body" || field.Reason != domain.ReasonTooLong {
+			t.Fatalf("want body/too_long, got %v", err)
+		}
+	}
+	repo := &editorFakeRepo{}
+	ultimate := &fakeUltimate{}
+	create := NewCreateReviewHandler(repo, editorFakeReader{}, ultimate)
+	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{}, ultimate)
+	publish := NewPublishReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, &reportFakePublisher{})
+
+	_, _, err := create.Handle(ctx, author, media, long(20001))
+	tooLong(err)
+	// the worker builds the module without billing
+	_, _, err = NewCreateReviewHandler(repo, editorFakeReader{}, nil).Handle(ctx, author, media, long(20001))
+	tooLong(err)
+	if repo.review.ID != uuid.Nil {
+		t.Fatal("rejected draft was stored")
+	}
+
+	ultimate.active = true
+	if _, _, err := create.Handle(ctx, author, media, long(20001)); err != nil {
+		t.Fatal(err)
+	}
+	id := repo.review.ID
+	if _, err := save.Handle(ctx, id, author, 1, long(50000)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = save.Handle(ctx, id, author, 2, long(50001))
+	tooLong(err)
+	if _, err := save.Handle(ctx, id, author, 2, long(30000)); err != nil {
+		t.Fatal(err)
+	}
+
+	ultimate.active = false
+	if _, err := publish.Handle(ctx, id, author, 3); err != nil {
+		t.Fatalf("stored long draft must publish after expiry: %v", err)
+	}
+	_, err = save.Handle(ctx, id, author, 3, long(30000))
+	tooLong(err)
+
+	lookupErr := errors.New("billing is down")
+	ultimate.err = lookupErr
+	before := repo.review
+	if _, err := save.Handle(ctx, id, author, 3, domain.Draft{}); !errors.Is(err, lookupErr) {
+		t.Fatalf("want lookup error, got %v", err)
+	}
+	if repo.review.Revision != before.Revision || repo.review.Body != before.Body {
+		t.Fatalf("saved despite lookup error: %+v", repo.review.Revision)
+	}
+	repo.review = domain.Review{}
+	if _, _, err := create.Handle(ctx, author, media, domain.Draft{}); !errors.Is(err, lookupErr) || repo.review.ID != uuid.Nil {
+		t.Fatalf("create despite lookup error: %v", err)
 	}
 }

@@ -108,8 +108,8 @@ func TestReviewEditorIntegration(t *testing.T) {
 
 	writer, reader := write.NewReviewRepository(pool), read.NewReviewRepository(pool)
 	tx := transaction.NewPgxManager(pool)
-	create := command.NewCreateReviewHandler(writer, reader)
-	save := command.NewSaveDraftHandler(writer, reader, tx)
+	create := command.NewCreateReviewHandler(writer, reader, nil)
+	save := command.NewSaveDraftHandler(writer, reader, tx, nil)
 	publish := command.NewPublishReviewHandler(writer, reader, tx, outboxpub.New(outbox.NewStore(pool)))
 	get := query.NewGetReviewHandler(reader)
 

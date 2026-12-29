@@ -13,12 +13,13 @@ import (
 )
 
 type CreateReviewHandler struct {
-	repo   ports.ReviewWriter
-	reader ports.ReviewReader
+	repo     ports.ReviewWriter
+	reader   ports.ReviewReader
+	ultimate UltimateLookup
 }
 
-func NewCreateReviewHandler(repo ports.ReviewWriter, reader ports.ReviewReader) *CreateReviewHandler {
-	return &CreateReviewHandler{repo: repo, reader: reader}
+func NewCreateReviewHandler(repo ports.ReviewWriter, reader ports.ReviewReader, ultimate UltimateLookup) *CreateReviewHandler {
+	return &CreateReviewHandler{repo: repo, reader: reader, ultimate: ultimate}
 }
 
 // Handle creates a draft on the first edit. If the author already has a review of this
@@ -27,7 +28,11 @@ func (h *CreateReviewHandler) Handle(ctx context.Context, authorID uuid.UUID, me
 	if h == nil || h.repo == nil || h.reader == nil {
 		return ports.EditorReview{}, false, contract.ErrInvalid
 	}
-	item, err := domain.NewReview(authorID, media, draft)
+	maxBody, err := bodyLimit(ctx, h.ultimate, authorID)
+	if err != nil {
+		return ports.EditorReview{}, false, fmt.Errorf("create review: %w", err)
+	}
+	item, err := domain.NewReview(authorID, media, draft, maxBody)
 	if err != nil {
 		return ports.EditorReview{}, false, err
 	}

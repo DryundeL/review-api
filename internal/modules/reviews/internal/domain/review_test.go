@@ -38,7 +38,7 @@ func TestBodyHTML(t *testing.T) {
 		{"<!-- x --><p>a</p>", false},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
-			body, _, err := parseBody(tc.body)
+			body, _, err := parseBody(tc.body, MaxBodyLen)
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v err=%v", tc.valid, err)
 			}
@@ -66,7 +66,7 @@ func TestBodyTextLimit(t *testing.T) {
 		{"escaped tag is text", strings.Repeat("&lt;b&gt;", 6667), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := parseBody(tc.body)
+			_, _, err := parseBody(tc.body, MaxBodyLen)
 			if tc.valid {
 				if err != nil {
 					t.Fatal(err)
@@ -79,7 +79,7 @@ func TestBodyTextLimit(t *testing.T) {
 }
 
 func TestNewReviewAllowsEmptyDraft(t *testing.T) {
-	item, err := NewReview(uuid.New(), testMedia(), Draft{})
+	item, err := NewReview(uuid.New(), testMedia(), Draft{}, MaxBodyLen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestNewReviewAllowsEmptyDraft(t *testing.T) {
 		{catalogcontract.Key{ID: uuid.New()}, "mediaObjectType"},
 		{catalogcontract.Key{Type: "Movie", ID: uuid.New()}, "mediaObjectType"},
 	} {
-		_, err := NewReview(uuid.New(), media.key, Draft{})
+		_, err := NewReview(uuid.New(), media.key, Draft{}, MaxBodyLen)
 		var field contract.FieldError
 		if !errors.As(err, &field) || field.Field != media.field {
 			t.Fatalf("media %+v: %v", media.key, err)
@@ -107,15 +107,15 @@ func testMedia() catalogcontract.Key {
 }
 
 func TestDraftValidation(t *testing.T) {
-	item, _ := NewReview(uuid.New(), testMedia(), Draft{})
-	fieldErr(t, item.SaveDraft(Draft{Title: "ok <b>no</b>"}), "title", ReasonInvalid)
-	fieldErr(t, item.SaveDraft(Draft{Title: strings.Repeat("я", 257)}), "title", ReasonTooLong)
-	fieldErr(t, item.SaveDraft(Draft{Rating: rating(0)}), "rating", ReasonInvalid)
-	fieldErr(t, item.SaveDraft(Draft{Rating: rating(11)}), "rating", ReasonInvalid)
+	item, _ := NewReview(uuid.New(), testMedia(), Draft{}, MaxBodyLen)
+	fieldErr(t, item.SaveDraft(Draft{Title: "ok <b>no</b>"}, MaxBodyLen), "title", ReasonInvalid)
+	fieldErr(t, item.SaveDraft(Draft{Title: strings.Repeat("я", 257)}, MaxBodyLen), "title", ReasonTooLong)
+	fieldErr(t, item.SaveDraft(Draft{Rating: rating(0)}, MaxBodyLen), "rating", ReasonInvalid)
+	fieldErr(t, item.SaveDraft(Draft{Rating: rating(11)}, MaxBodyLen), "rating", ReasonInvalid)
 	if item.Revision != 1 {
 		t.Fatalf("rejected save bumped revision: %d", item.Revision)
 	}
-	if err := item.SaveDraft(Draft{Title: strings.Repeat("я", 256), Rating: rating(1)}); err != nil {
+	if err := item.SaveDraft(Draft{Title: strings.Repeat("я", 256), Rating: rating(1)}, MaxBodyLen); err != nil {
 		t.Fatal(err)
 	}
 	if item.Revision != 2 {
@@ -125,7 +125,7 @@ func TestDraftValidation(t *testing.T) {
 
 func TestPublish(t *testing.T) {
 	newItem := func(d Draft) Review {
-		item, err := NewReview(uuid.New(), testMedia(), d)
+		item, err := NewReview(uuid.New(), testMedia(), d, MaxBodyLen)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("repeat publish must be a no-op: %v %v", changed, err)
 	}
 
-	if err := item.SaveDraft(Draft{Body: ""}); err != nil {
+	if err := item.SaveDraft(Draft{Body: ""}, MaxBodyLen); err != nil {
 		t.Fatal(err)
 	}
 	if item.Status != StatusPublished || *item.PublishedRevision != item.Revision-1 {
@@ -166,4 +166,25 @@ func TestPublish(t *testing.T) {
 	if _, err := item.Publish(); err == nil {
 		t.Fatal("incomplete edits must not be published")
 	}
+}
+
+func TestUltimateBodyLimit(t *testing.T) {
+	long := func(n int) Draft { return Draft{Rating: rating(5), Body: strings.Repeat("я", n)} }
+	_, err := NewReview(uuid.New(), testMedia(), long(20001), MaxBodyLen)
+	fieldErr(t, err, "body", ReasonTooLong)
+	item, err := NewReview(uuid.New(), testMedia(), long(20001), MaxUltimateBodyLen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := item.SaveDraft(long(50000), MaxUltimateBodyLen); err != nil {
+		t.Fatal(err)
+	}
+	fieldErr(t, item.SaveDraft(long(50001), MaxUltimateBodyLen), "body", ReasonTooLong)
+	// publishing checks the maximum only: the writer's limit was applied on save
+	if changed, err := item.Publish(); err != nil || !changed {
+		t.Fatalf("publish long stored draft: %v %v", changed, err)
+	}
+	item.Body, item.Revision = long(50001).Body, item.Revision+1
+	_, err = item.Publish()
+	fieldErr(t, err, "body", ReasonTooLong)
 }

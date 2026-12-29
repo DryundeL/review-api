@@ -16,9 +16,14 @@ import (
 
 const (
 	maxReviewTitleLen = 256
-	maxBodyTextLen    = 20000
 	minRating         = 1
 	maxRating         = 10
+)
+
+// Body text limits: what an author may write, and what an Ultimate subscriber may.
+const (
+	MaxBodyLen         = 20000
+	MaxUltimateBodyLen = 50000
 )
 
 const (
@@ -53,7 +58,7 @@ type Draft struct {
 	Body   string
 }
 
-func NewReview(authorID uuid.UUID, media catalogcontract.Key, draft Draft) (Review, error) {
+func NewReview(authorID uuid.UUID, media catalogcontract.Key, draft Draft, maxBody int) (Review, error) {
 	if authorID == uuid.Nil {
 		return Review{}, contract.FieldError{Field: "authorId"}
 	}
@@ -66,7 +71,7 @@ func NewReview(authorID uuid.UUID, media catalogcontract.Key, draft Draft) (Revi
 		MediaObject: media,
 		Status:      StatusDraft,
 	}
-	if err := item.apply(draft); err != nil {
+	if err := item.apply(draft, maxBody); err != nil {
 		return Review{}, err
 	}
 	item.Revision = 1
@@ -85,11 +90,11 @@ func ValidateMedia(media catalogcontract.Key) error {
 }
 
 // SaveDraft replaces the working version and bumps the revision. The public version is untouched.
-func (r *Review) SaveDraft(draft Draft) error {
+func (r *Review) SaveDraft(draft Draft, maxBody int) error {
 	if r == nil {
 		return contract.ErrInvalid
 	}
-	if err := r.apply(draft); err != nil {
+	if err := r.apply(draft, maxBody); err != nil {
 		return err
 	}
 	r.Revision++
@@ -107,7 +112,8 @@ func (r *Review) Publish() (bool, error) {
 	if r.Rating == nil {
 		return false, contract.FieldError{Field: "rating", Reason: ReasonRequired}
 	}
-	_, hasText, err := parseBody(r.Body)
+	// the author's own limit was applied on save, so a long draft outlives the subscription
+	_, hasText, err := parseBody(r.Body, MaxUltimateBodyLen)
 	if err != nil {
 		return false, err
 	}
@@ -120,7 +126,7 @@ func (r *Review) Publish() (bool, error) {
 	return true, nil
 }
 
-func (r *Review) apply(draft Draft) error {
+func (r *Review) apply(draft Draft, maxBody int) error {
 	title, err := parseReviewTitle(draft.Title)
 	if err != nil {
 		return err
@@ -128,7 +134,7 @@ func (r *Review) apply(draft Draft) error {
 	if draft.Rating != nil && (*draft.Rating < minRating || *draft.Rating > maxRating) {
 		return contract.FieldError{Field: "rating", Reason: ReasonInvalid}
 	}
-	body, _, err := parseBody(draft.Body)
+	body, _, err := parseBody(draft.Body, maxBody)
 	if err != nil {
 		return err
 	}
@@ -151,7 +157,7 @@ func parseReviewTitle(value string) (string, error) {
 }
 
 // parseBody normalizes whitelisted HTML. The limit counts code points of decoded text, tags excluded.
-func parseBody(value string) (string, bool, error) {
+func parseBody(value string, maxLen int) (string, bool, error) {
 	value = strings.TrimSpace(strings.Map(dropControl, value))
 	invalid := contract.FieldError{Field: "body", Reason: ReasonInvalid}
 	var out strings.Builder
@@ -167,7 +173,7 @@ func parseBody(value string) (string, bool, error) {
 		case htmlparser.TextToken:
 			text := string(tokens.Text())
 			length += utf8.RuneCountInString(text)
-			if length > maxBodyTextLen {
+			if length > maxLen {
 				return "", false, contract.FieldError{Field: "body", Reason: ReasonTooLong}
 			}
 			if !hasText && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsSpace(r) }) >= 0 {

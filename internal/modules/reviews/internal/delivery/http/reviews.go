@@ -20,8 +20,8 @@ import (
 	"review-api/internal/platform/i18n"
 )
 
-// maxWriteBodyBytes caps editor requests: 20 000 text characters say nothing about markup size.
-const maxWriteBodyBytes = "256K"
+// maxWriteBodyBytes caps editor requests: 50 000 text characters say nothing about markup size.
+const maxWriteBodyBytes = "640K"
 
 // Only editable fields are bound; author, status and counters never come from the client.
 type createReviewBody struct {

@@ -27,6 +27,11 @@ type UserResolver interface {
 	UserID(ctx context.Context, telegramID int64) (uuid.UUID, error)
 }
 
+// UltimateLookup tells whether a user has a paid subscription (billing).
+type UltimateLookup interface {
+	IsUltimate(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
 type Dependencies struct {
 	Pool                *pgxpool.Pool
 	Redis               *redis.Client
@@ -34,6 +39,8 @@ type Dependencies struct {
 	Auth                echo.MiddlewareFunc
 	Users               UserResolver
 	ReportHideThreshold int
+	// Ultimate is optional; without it every author has the ordinary text limit.
+	Ultimate UltimateLookup
 }
 
 type Module struct {
@@ -83,8 +90,8 @@ func New(deps Dependencies) *Module {
 
 		list:          query.NewListTypesHandler(typeReader),
 		update:        command.NewUpdateTypeHandler(typeWriter),
-		createReview:  command.NewCreateReviewHandler(reviewWriter, reviewReader),
-		saveDraft:     command.NewSaveDraftHandler(reviewWriter, reviewReader, tx),
+		createReview:  command.NewCreateReviewHandler(reviewWriter, reviewReader, deps.Ultimate),
+		saveDraft:     command.NewSaveDraftHandler(reviewWriter, reviewReader, tx, deps.Ultimate),
 		publishReview: command.NewPublishReviewHandler(reviewWriter, reviewReader, tx, pub),
 		editorReview:  query.NewEditorReviewHandler(reviewReader),
 		deleteReview:  command.NewDeleteReviewHandler(reviewWriter),

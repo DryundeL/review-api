@@ -13,13 +13,14 @@ import (
 )
 
 type SaveDraftHandler struct {
-	repo   ports.ReviewWriter
-	reader ports.ReviewReader
-	tx     transaction.Manager
+	repo     ports.ReviewWriter
+	reader   ports.ReviewReader
+	tx       transaction.Manager
+	ultimate UltimateLookup
 }
 
-func NewSaveDraftHandler(repo ports.ReviewWriter, reader ports.ReviewReader, tx transaction.Manager) *SaveDraftHandler {
-	return &SaveDraftHandler{repo: repo, reader: reader, tx: tx}
+func NewSaveDraftHandler(repo ports.ReviewWriter, reader ports.ReviewReader, tx transaction.Manager, ultimate UltimateLookup) *SaveDraftHandler {
+	return &SaveDraftHandler{repo: repo, reader: reader, tx: tx, ultimate: ultimate}
 }
 
 // Handle autosaves the working version. It never touches the public version and emits no events.
@@ -27,12 +28,17 @@ func (h *SaveDraftHandler) Handle(ctx context.Context, reviewID, authorID uuid.U
 	if h == nil || h.repo == nil || h.reader == nil || h.tx == nil {
 		return ports.EditorReview{}, contract.ErrInvalid
 	}
-	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+	// asked before the transaction, so that one request does not hold two connections
+	maxBody, err := bodyLimit(ctx, h.ultimate, authorID)
+	if err != nil {
+		return ports.EditorReview{}, fmt.Errorf("save review draft: %w", err)
+	}
+	err = h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
 		item, err := lockOwnReview(txCtx, h.repo, reviewID, authorID, revision)
 		if err != nil {
 			return err
 		}
-		if err := item.SaveDraft(draft); err != nil {
+		if err := item.SaveDraft(draft, maxBody); err != nil {
 			return err
 		}
 		return h.repo.SaveDraft(txCtx, item)

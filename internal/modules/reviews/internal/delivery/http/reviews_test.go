@@ -40,7 +40,7 @@ func TestMapReviewErrorReason(t *testing.T) {
 	}
 }
 
-func TestBodyLimitReturns413(t *testing.T) {
+func TestEditorBodyLimit(t *testing.T) {
 	e := echo.New()
 	handler := middleware.BodyLimit(maxWriteBodyBytes)(func(c echo.Context) error {
 		var body saveDraftBody
@@ -49,13 +49,47 @@ func TestBodyLimitReturns413(t *testing.T) {
 		}
 		return c.NoContent(http.StatusOK)
 	})
-	payload := `{"body":"` + strings.Repeat("a", 300*1024) + `","revision":1}`
-	req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(payload))
+	for _, tc := range []struct{ kib, status int }{{600, http.StatusOK}, {700, http.StatusRequestEntityTooLarge}} {
+		payload := `{"body":"` + strings.Repeat("a", tc.kib*1024) + `","revision":1}`
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(payload))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rec := httptest.NewRecorder()
+		status := http.StatusOK
+		err := handler(e.NewContext(req, rec))
+		var he *echo.HTTPError
+		if errors.As(err, &he) {
+			status = he.Code
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if status != tc.status {
+			t.Fatalf("%d KiB: status=%d want %d", tc.kib, status, tc.status)
+		}
+	}
+}
+
+// unusedWriter panics on any call: nothing may be written.
+type unusedWriter struct{ ports.ReviewWriter }
+
+type failingUltimate struct{}
+
+func (failingUltimate) IsUltimate(context.Context, uuid.UUID) (bool, error) {
+	return false, errors.New("billing is down")
+}
+
+func TestCreateReviewUltimateLookupFailure(t *testing.T) {
+	h := &Handler{
+		createReview: command.NewCreateReviewHandler(unusedWriter{}, &topReader{}, failingUltimate{}),
+		users:        fixedUsers{id: uuid.New()},
+	}
+	body := `{"mediaObjectType":"movie","mediaObjectId":"` + uuid.New().String() + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(body))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	err := handler(e.NewContext(req, httptest.NewRecorder()))
-	var he *echo.HTTPError
-	if !errors.As(err, &he) || he.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("want 413, got %v", err)
+	req.Header.Set(echo.HeaderAuthorization, "Bearer x")
+	rec := httptest.NewRecorder()
+	newTestServer(h).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "billing") {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -105,7 +139,7 @@ func TestCreateReviewValidatesMediaKey(t *testing.T) {
 	id := uuid.New().String()
 	reader := &topReader{}
 	h := &Handler{
-		createReview: command.NewCreateReviewHandler(nil, reader),
+		createReview: command.NewCreateReviewHandler(nil, reader, nil),
 		users:        fixedUsers{id: uuid.New()},
 	}
 	e := newTestServer(h)

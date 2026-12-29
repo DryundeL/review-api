@@ -383,5 +383,5 @@ toCreatePayload(draft, status, maxBody: number)
   2. Owner: `SUPPORT_USERNAME` in the server's `.env`. Without it API, bot and worker do not start. Images to the server's `storage/gamification/`.
   3. Merge and push `review-api`; check health, `/ultimate`, `/terms`, `/paysupport`.
   4. Owner buys with Stars; refund through the admin endpoint; access is gone and the renewal is off; owner buys again and keeps it.
-  5. Owner: test-shop keys, webhook `https://<api host>/v1/billing/webhooks/yookassa` for `payment.succeeded` and `refund.succeeded`, one payment and refund; then the real keys.
+  5. Owner: test-shop keys, webhook `https://<site domain>/api/v1/billing/webhooks/yookassa` for `payment.succeeded` and `refund.succeeded`, one payment and refund; then the real keys.
 - [ ] **Step 5:** On the first renewal, after 30 days, check that a second row with the same `subscription_id` appeared. Telegram does not document this message.

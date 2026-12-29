@@ -75,7 +75,7 @@ go run ./cmd/bot
 - `GET /v1/billing/ultimate` — Bearer; `active`, `paidUntil`, `priceStars`, `cardPrice` (`{ "amount": 9900, "currency": "RUB" }`, сумма в копейках; `null` без ЮKassa), `provider`, `supportUrl`
 - `POST /v1/billing/ultimate/invoice` — Bearer, в ответе `url` счёта в Telegram; 409 `ALREADY_ACTIVE`, если покупать рано
 - `POST /v1/billing/ultimate/checkout` — Bearer, в ответе `url` страницы ЮKassa; те же ошибки
-- `POST /v1/billing/webhooks/yookassa` — уведомления ЮKassa. Они не подписаны, поэтому из тела берётся только id, а сам платёж читается из API ЮKassa
+- `POST /v1/billing/webhooks/yookassa` — уведомления ЮKassa. Они не подписаны, поэтому из тела берётся только id, а сам платёж читается из API ЮKassa. Снаружи адрес — `https://<домен сайта>/api/v1/billing/webhooks/yookassa`
 - `POST /v1/admin/billing/refunds` — полный возврат, заголовок `X-Admin-Token`: `{ "provider": "stars|yookassa", "paymentId": "..." }`. Ответ — `refunded` (`false`, пока ЮKassa обрабатывает возврат) и `renewalStopped` (остановлено ли продление Stars). Запрос можно повторять
 
 Оплату Stars принимает бот; там же команды `/paysupport` и `/terms`. Worker при старте и раз в сутки сверяет платежи с Telegram и ЮKassa и записывает пропущенные. Настройка, выкладка и разбор возвратов: [deploy/README.md](deploy/README.md#review-hub-ultimate).

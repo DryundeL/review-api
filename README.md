@@ -63,6 +63,23 @@ go run ./cmd/bot
 
 `GET /v1/settings` возвращает `isProfilePrivate`; изменение: `PATCH /v1/settings` с `{"isProfilePrivate":true}`. По умолчанию профиль публичный. Страница приватного профиля и `/profiles/:id/reviews`, `/following`, `/followers`, `/achievements` доступны владельцу и одобренным подписчикам; остальным возвращается 404. Опубликованные обзоры остаются в общих лентах и доступны напрямую. Личные email и Telegram ID возвращаются только владельцу. Существующие подписчики сохраняются при включении приватности.
 
+## review-hub ultimate
+
+Платная подписка: особые фоны, рамки, подложки, плашка за ником, значок и обзоры до 50 000 символов вместо 20 000. Два способа оплаты:
+
+- Telegram Stars — 50 Stars каждые 30 дней, продлевает и отменяет сам Telegram;
+- карта или СБП через ЮKassa — 99 ₽ за 30 дней, без автопродления. Только на сайте: в Mini App и боте эта оплата не упоминается. Без `YOOKASSA_SHOP_ID` и `YOOKASSA_SECRET_KEY` её нет, маршруты checkout и webhook отвечают 404.
+
+Доступ активен, пока есть невозвращённый платёж, и ещё сутки после конца периода: продление от Telegram может задержаться. Купить за Stars можно, когда оплаченных дней не осталось; картой — когда их не больше 3 и нет действующей оплаты Stars. На оба способа вместе — 10 ссылок в час на пользователя, без Redis ответ 503.
+
+- `GET /v1/billing/ultimate` — Bearer; `active`, `paidUntil`, `priceStars`, `cardPrice` (в копейках, `null` без ЮKassa), `provider`, `supportUrl`
+- `POST /v1/billing/ultimate/invoice` — Bearer, в ответе `url` счёта в Telegram; 409 `ALREADY_ACTIVE`, если покупать рано
+- `POST /v1/billing/ultimate/checkout` — Bearer, в ответе `url` страницы ЮKassa; те же ошибки
+- `POST /v1/billing/webhooks/yookassa` — уведомления ЮKassa. Они не подписаны, поэтому из тела берётся только id, а сам платёж читается из API ЮKassa
+- `POST /v1/admin/billing/refunds` — полный возврат, заголовок `X-Admin-Token`: `{ "provider": "stars|yookassa", "paymentId": "..." }`. Ответ — `refunded` (`false`, пока ЮKassa обрабатывает возврат) и `renewalStopped` (остановлено ли продление Stars). Запрос можно повторять
+
+Оплату Stars принимает бот; там же команды `/paysupport` и `/terms`. Worker при старте и раз в сутки сверяет платежи с Telegram и ЮKassa и записывает пропущенные. Настройка, выкладка и разбор возвратов: [deploy/README.md](deploy/README.md#review-hub-ultimate).
+
 ## Запросы на подписку
 
 Все пути ниже начинаются с `/v1`. Изменения и входящие запросы требуют Bearer.
@@ -107,5 +124,7 @@ TEST_DATABASE_URL='postgres://USER:PASSWORD@localhost:5432/TEST_DB?sslmode=disab
 Миграция `00051` скрывает достижения за блоки обзора (`wordsmith_*`) и добавляет 18 достижений за топы. Прошлые публичные топы и лайки засчитываются сразу, вместе с очками. Новым кодам нужны картинки `/storage/achievements/{code}.webp`: `top_1`, `top_3`, `top_5`, `top_10`, `top_20`, `top_50`, `top_100`, `top_format_tiers`, `top_format_ranked`, `top_format_collection`, `top_liked_10`, `top_liked_25`, `top_liked_50`, `top_liked_100`, `top_liked_250`, `top_fan_10`, `top_fan_50`, `top_fan_100`.
 
 Миграция `00053` поднимает цены всех предметов магазина в 3 раза, добавляет 11 достижений за битвы (прошлые битвы и голоса засчитываются сразу, вместе с очками) и набор за все достижения. Предметы набора помечены `reward_only`: цена 0, купить нельзя, выдаются автоматически тому, у кого открыты все действующие достижения. Перед запуском положите картинки в каталог хранилища: `achievements/{code}.webp` для `battle_1`, `battle_5`, `battle_10`, `battle_25`, `battle_voter_10`, `battle_voter_50`, `battle_voter_100`, `battle_crowd_10`, `battle_crowd_50`, `battle_crowd_100`, `battle_crowd_250` и `gamification/{code}.webp` для `complete_frame`, `complete_background`, `complete_backdrop`.
+
+Миграция `00055` добавляет таблицу платежей `ultimate_payments` и 26 предметов Ultimate, в том числе двух новых видов: `nameplate` и `badge`. Они помечены `ultimate_only`: цена 0, купить за очки нельзя, надеть можно только с активной подпиской. После её окончания предметы скрываются, но выбор сохраняется. Перед запуском положите картинки в каталог хранилища: `gamification/{code}.webp` для `ultimate_{emerald,sapphire,amethyst}_{frame,background,backdrop,nameplate}` и `badge_{type}` на каждый из 14 стартовых типов обзоров. Откат удаляет все записи о платежах: сначала выгрузите `ultimate_payments`.
 
 Очки за активность задают `POINTS_REVIEW_PUBLISH` (5), `POINTS_REVIEW_DAILY_LIMIT` (3 обзора за 24 часа, 0 — без лимита), `POINTS_LIKE_GIVEN` (0), `POINTS_LIKE_RECEIVED` (1) и `POINTS_FOLLOWER` (2). Значения из `.env` важнее значений по умолчанию, поэтому на сервере их нужно обновить вместе с выкладкой. Ноль отключает очки, но не прогресс достижений.

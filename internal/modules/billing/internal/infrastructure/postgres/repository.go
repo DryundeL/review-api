@@ -117,8 +117,16 @@ func (r *Repository) Find(ctx context.Context, provider, paymentID string) (doma
 
 func (r *Repository) FirstCharge(ctx context.Context, userID, subscriptionID uuid.UUID) (string, error) {
 	var charge string
-	err := r.queryRow(ctx, `SELECT payment_id FROM ultimate_payments WHERE subscription_id = $2 AND user_id = $1
-		ORDER BY paid_at, payment_id LIMIT 1`, userID, subscriptionID).Scan(&charge)
+	// A charge starts a run when no earlier one reaches it, the grace day included. Refunded ones count.
+	err := r.queryRow(ctx, `
+		SELECT p.payment_id FROM ultimate_payments p
+		WHERE p.subscription_id = $2 AND p.user_id = $1 AND NOT EXISTS (
+			SELECT 1 FROM ultimate_payments e
+			WHERE e.subscription_id = $2 AND e.user_id = $1
+				AND (e.paid_at, e.payment_id) < (p.paid_at, p.payment_id)
+				AND e.expires_at > p.paid_at - interval '1 day')
+		ORDER BY p.paid_at DESC, p.payment_id DESC
+		LIMIT 1`, userID, subscriptionID).Scan(&charge)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", contract.ErrNotFound
 	}

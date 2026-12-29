@@ -108,6 +108,103 @@ func TestRecordStarsPayment(t *testing.T) {
 	}
 }
 
+// A lapsed subscription can be bought again through its old link, so one id may hold several runs.
+func TestFirstChargeOfRun(t *testing.T) {
+	d := newTestDB(t)
+	d.up(55)
+	repo := postgres.NewRepository(d.pool)
+	record := command.NewRecordStarsPaymentHandler(repo, repo, transaction.NewPgxManager(d.pool))
+	now := time.Now().Truncate(time.Second)
+	const day = 24 * time.Hour
+	type step struct {
+		charge      string
+		paidAgo     time.Duration
+		first       bool
+		firstCharge string
+	}
+	for i, tc := range []struct {
+		name string
+		// before is stored without looking at the receipt: its period is over.
+		before []step
+		steps  []step
+		refund string
+	}{
+		{name: "first payment", steps: []step{{"a1", 0, true, "a1"}}},
+		{name: "renewal on time", steps: []step{{"b1", 29 * day, true, "b1"}, {"b2", 0, false, "b1"}}},
+		{name: "renewal inside the grace day", before: []step{{charge: "c1", paidAgo: 30*day + 23*time.Hour}},
+			steps: []step{{"c2", 0, false, "c1"}}},
+		{name: "after the grace day", before: []step{{charge: "d1", paidAgo: 31 * day}},
+			steps: []step{{"d2", 0, true, "d2"}}},
+		{name: "old link 10 days after the end, then a renewal",
+			before: []step{{charge: "e1", paidAgo: 99 * day}, {charge: "e2", paidAgo: 69 * day}},
+			steps:  []step{{"e3", 29 * day, true, "e3"}, {"e4", 0, false, "e3"}}},
+		{name: "refunded charge stays in the run", before: []step{{charge: "f1", paidAgo: 30 * day}}, refund: "f1",
+			steps: []step{{"f2", 0, false, "f1"}}},
+	} {
+		telegramID := int64(i + 1)
+		user := d.user(i + 1)
+		subscription := uuid.New()
+		for _, s := range tc.before {
+			if _, err := record.Handle(d.ctx, starsPayment(s.charge, telegramID, subscription, now.Add(-s.paidAgo))); err != nil {
+				t.Fatalf("%s: %s: %v", tc.name, s.charge, err)
+			}
+		}
+		if tc.refund != "" {
+			if err := repo.MarkRefunded(d.ctx, contract.ProviderStars, tc.refund, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, s := range tc.steps {
+			p := starsPayment(s.charge, telegramID, subscription, now.Add(-s.paidAgo))
+			for range 2 {
+				receipt, err := record.Handle(d.ctx, p)
+				if err != nil || receipt.First != s.first || !receipt.PaidUntil.Equal(p.ExpiresAt) {
+					t.Errorf("%s: %s: receipt = %+v, %v", tc.name, s.charge, receipt, err)
+				}
+			}
+			if charge, err := repo.FirstCharge(d.ctx, user, subscription); err != nil || charge != s.firstCharge {
+				t.Errorf("%s: after %s: first charge = %q, %v", tc.name, s.charge, charge, err)
+			}
+		}
+		// Deliveries of earlier charges answer as before, whatever came after them.
+		for _, s := range tc.steps {
+			p := starsPayment(s.charge, telegramID, subscription, now.Add(-s.paidAgo))
+			receipt, err := record.Handle(d.ctx, p)
+			if err != nil || receipt.First != s.first || !receipt.PaidUntil.Equal(p.ExpiresAt) {
+				t.Errorf("%s: %s again: receipt = %+v, %v", tc.name, s.charge, receipt, err)
+			}
+		}
+	}
+}
+
+func TestReceiptIsAboutItsPayment(t *testing.T) {
+	d := newTestDB(t)
+	d.up(55)
+	repo := postgres.NewRepository(d.pool)
+	record := command.NewRecordStarsPaymentHandler(repo, repo, transaction.NewPgxManager(d.pool))
+	d.user(1)
+	now := time.Now().Truncate(time.Second)
+	refunded := starsPayment("c1", 1, uuid.New(), now.Add(-time.Hour))
+	ended := starsPayment("c0", 1, uuid.New(), now.Add(-30*24*time.Hour))
+	active := starsPayment("c2", 1, uuid.New(), now)
+	for _, p := range []contract.StarsPayment{ended, refunded, active} {
+		if _, err := record.Handle(d.ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.MarkRefunded(d.ctx, contract.ProviderStars, "c1", now); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []contract.StarsPayment{ended, refunded} {
+		if receipt, err := record.Handle(d.ctx, p); err != nil || receipt != (contract.StarsReceipt{}) {
+			t.Errorf("%s: receipt = %+v, %v, want empty", p.ChargeID, receipt, err)
+		}
+	}
+	if receipt, err := record.Handle(d.ctx, active); err != nil || !receipt.First || !receipt.PaidUntil.Equal(active.ExpiresAt) {
+		t.Errorf("active: receipt = %+v, %v", receipt, err)
+	}
+}
+
 func TestRecordStarsPaymentRefusals(t *testing.T) {
 	d := newTestDB(t)
 	d.up(55)

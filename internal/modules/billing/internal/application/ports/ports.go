@@ -35,6 +35,8 @@ type Payments interface {
 	// Insert reports false when the payment is already stored.
 	Insert(ctx context.Context, payment domain.Payment) (bool, error)
 	Find(ctx context.Context, provider, paymentID string) (domain.Payment, error)
+	// FirstCharge returns the charge that started the latest uninterrupted run of the subscription
+	// id for this user. Telegram knows the current subscription by it.
 	FirstCharge(ctx context.Context, userID, subscriptionID uuid.UUID) (string, error)
 	// MarkRefunded keeps an earlier refund time.
 	MarkRefunded(ctx context.Context, provider, paymentID string, at time.Time) error

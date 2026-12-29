@@ -49,10 +49,12 @@ type StarsPayment struct {
 	ExpiresAt                   time.Time // zero when Telegram sent no expiration
 }
 
-// StarsReceipt is the state after a payment. It is empty when the payment gives no access:
-// it was refunded or its period is over.
+// StarsReceipt is about the recorded payment itself, not the user's other payments. It is empty
+// when the payment gives no access: it was refunded or its period is over.
 type StarsReceipt struct {
-	First     bool // the first stored payment of this subscription
+	// First: the payment starts a subscription and does not renew one. Paying through an old
+	// link after a break starts a new subscription with the same id.
+	First     bool
 	PaidUntil time.Time
 }
 

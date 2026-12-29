@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,5 +23,9 @@ func NewRedis(rdb *redis.Client) *Redis {
 }
 
 func (q *Redis) Allow(ctx context.Context, userID uuid.UUID) (bool, error) {
+	// ratelimit.Allow lets everything through without a client.
+	if q.rdb == nil {
+		return false, errors.New("redis is not configured")
+	}
 	return ratelimit.Allow(ctx, q.rdb, "rl:billing:"+userID.String(), linksPerHour, time.Hour)
 }

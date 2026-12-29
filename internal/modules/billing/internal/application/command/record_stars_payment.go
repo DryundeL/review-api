@@ -47,7 +47,7 @@ func (h *RecordStarsPaymentHandler) Handle(ctx context.Context, p contract.Stars
 		if err := h.payments.LockUser(ctx, userID); err != nil {
 			return err
 		}
-		inserted, err = h.payments.Insert(ctx, domain.Payment{
+		created, err := h.payments.Insert(ctx, domain.Payment{
 			Provider: contract.ProviderStars, ID: p.ChargeID, SubscriptionID: &subscriptionID,
 			UserID: userID, TelegramID: &p.TelegramID, Amount: p.Amount, Currency: p.Currency,
 			PaidAt: p.PaidAt, ExpiresAt: expiresAt,
@@ -55,15 +55,21 @@ func (h *RecordStarsPaymentHandler) Handle(ctx context.Context, p contract.Stars
 		if err != nil {
 			return err
 		}
-		access, err := h.payments.Access(ctx, userID)
-		if err != nil || access.PaidUntil == nil {
+		inserted = created
+		stored, err := h.payments.Find(ctx, contract.ProviderStars, p.ChargeID)
+		if err != nil {
 			return err
+		}
+		if stored.RefundedAt != nil || !stored.ExpiresAt.After(time.Now()) {
+			return nil
 		}
 		first, err := h.payments.FirstCharge(ctx, userID, subscriptionID)
 		if err != nil {
 			return err
 		}
-		receipt = contract.StarsReceipt{First: first == p.ChargeID, PaidUntil: *access.PaidUntil}
+		// A paid period that is not over belongs to the latest run, so this charge starts a run
+		// exactly when it is the first charge of the latest one.
+		receipt = contract.StarsReceipt{First: first == p.ChargeID, PaidUntil: stored.ExpiresAt}
 		return nil
 	})
 	if err != nil {

@@ -79,11 +79,14 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 	usersMod.SetAuth(authMod.Middlewares.Bearer)
 	admin := httpserver.AdminToken(cfg.App.AdminToken)
 	billingMod := billing.New(billing.Dependencies{
-		Pool:            pool,
-		Stars:           bot.NewClient(cfg.App.TelegramBotToken),
-		Redis:           rdb,
-		Auth:            authMod.Middlewares.Bearer,
-		SupportUsername: cfg.App.SupportUsername,
+		Pool:              pool,
+		Stars:             bot.NewClient(cfg.App.TelegramBotToken),
+		Redis:             rdb,
+		Auth:              authMod.Middlewares.Bearer,
+		SupportUsername:   cfg.App.SupportUsername,
+		YooKassaShopID:    cfg.App.YooKassaShopID,
+		YooKassaSecretKey: cfg.App.YooKassaSecretKey,
+		MiniAppURL:        cfg.App.MiniAppURL,
 	})
 	reviewsMod := reviews.New(reviews.Dependencies{
 		Pool:                pool,

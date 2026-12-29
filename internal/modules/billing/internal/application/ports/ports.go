@@ -19,6 +19,25 @@ type StarsGateway interface {
 	StarTransactions(ctx context.Context, offset, limit int) ([]contract.StarTransaction, error)
 }
 
+// CardPayment is a payment as YooKassa reports it.
+type CardPayment struct {
+	ID, Status, Currency string    // Status is YooKassa's: pending, waiting_for_capture, succeeded, canceled
+	Amount, Refunded     int       // kopecks
+	UserID               uuid.UUID // from metadata.user_id; uuid.Nil when absent
+	PaidAt               time.Time // captured_at
+}
+
+// CardGateway is the YooKassa API.
+type CardGateway interface {
+	// Create starts a payment for one period and returns the page where the user pays.
+	Create(ctx context.Context, userID uuid.UUID) (confirmationURL string, err error)
+	// Payment returns contract.ErrNotFound for an unknown id.
+	Payment(ctx context.Context, id string) (CardPayment, error)
+	// Refund returns everything not refunded yet; the status is pending, succeeded or canceled.
+	Refund(ctx context.Context, payment CardPayment) (status string, err error)
+	Succeeded(ctx context.Context, since time.Time) ([]CardPayment, error)
+}
+
 // Access is the current subscription; it is empty without one. In the extra day after the
 // paid period Active is true and PaidUntil is in the past.
 type Access struct {

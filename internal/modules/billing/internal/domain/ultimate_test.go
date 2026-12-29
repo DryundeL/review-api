@@ -48,6 +48,21 @@ func TestPurchaseRules(t *testing.T) {
 			t.Errorf("%s: CanPrepay = %v", name, got)
 		}
 	}
+	soon, later := now.Add(time.Minute), now.Add(prepayWindow+time.Minute)
+	for name, tc := range map[string]struct {
+		paid, stars *time.Time
+		want        bool
+	}{
+		"nothing paid":           {nil, nil, true},
+		"card, a minute left":    {&soon, nil, true},
+		"card, over three days":  {&later, nil, false},
+		"stars, a minute left":   {&soon, &soon, false},
+		"stars ended, card left": {&soon, &now, true},
+	} {
+		if got := CanBuyCard(tc.paid, tc.stars, now); got != tc.want {
+			t.Errorf("%s: CanBuyCard = %v", name, got)
+		}
+	}
 	if !CanBuyStars(nil, now) || !CanPrepay(nil, now) {
 		t.Error("a user without a subscription must be able to buy")
 	}

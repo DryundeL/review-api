@@ -15,6 +15,7 @@ import (
 	billinghttp "review-api/internal/modules/billing/internal/delivery/http"
 	"review-api/internal/modules/billing/internal/infrastructure/postgres"
 	"review-api/internal/modules/billing/internal/infrastructure/quota"
+	"review-api/internal/modules/billing/internal/infrastructure/yookassa"
 	"review-api/internal/platform/transaction"
 )
 
@@ -25,11 +26,16 @@ type Dependencies struct {
 	Redis           *redis.Client
 	Auth            echo.MiddlewareFunc
 	SupportUsername string
+	// Without the keys card payments are off. MiniAppURL is where buyers return.
+	YooKassaShopID, YooKassaSecretKey string
+	MiniAppURL                        string
 }
 
 type Module struct {
 	access       *query.AccessHandler
 	invoice      *command.CreateStarsInvoiceHandler
+	checkout     *command.CheckoutHandler        // nil when card payments are off
+	syncCard     *command.SyncCardPaymentHandler // as checkout
 	checkStars   *command.CheckStarsPaymentHandler
 	recordStars  *command.RecordStarsPaymentHandler
 	recordRefund *command.RecordStarsRefundHandler
@@ -40,16 +46,24 @@ type Module struct {
 
 func New(deps Dependencies) *Module {
 	repo := postgres.NewRepository(deps.Pool)
-	return &Module{
+	limiter := quota.NewRedis(deps.Redis)
+	tx := transaction.NewPgxManager(deps.Pool)
+	m := &Module{
 		access:       query.NewAccessHandler(repo),
-		invoice:      command.NewCreateStarsInvoiceHandler(repo, quota.NewRedis(deps.Redis), deps.Stars),
+		invoice:      command.NewCreateStarsInvoiceHandler(repo, limiter, deps.Stars),
 		checkStars:   command.NewCheckStarsPaymentHandler(repo, repo),
-		recordStars:  command.NewRecordStarsPaymentHandler(repo, repo, transaction.NewPgxManager(deps.Pool)),
+		recordStars:  command.NewRecordStarsPaymentHandler(repo, repo, tx),
 		recordRefund: command.NewRecordStarsRefundHandler(repo),
 		users:        repo,
 		auth:         deps.Auth,
 		support:      deps.SupportUsername,
 	}
+	if deps.YooKassaShopID != "" {
+		cards := yookassa.NewClient(deps.YooKassaShopID, deps.YooKassaSecretKey, deps.MiniAppURL)
+		m.checkout = command.NewCheckoutHandler(repo, limiter, cards)
+		m.syncCard = command.NewSyncCardPaymentHandler(cards, repo, tx)
+	}
+	return m
 }
 
 func (m *Module) Name() string { return "billing" }
@@ -77,6 +91,7 @@ func (m *Module) RecordStarsRefund(ctx context.Context, chargeID string) error {
 
 func (m *Module) RegisterHTTP(g *echo.Group) {
 	billinghttp.Register(g, billinghttp.NewHandler(billinghttp.HandlerDeps{
-		Access: m.access, Invoice: m.invoice, Users: m.users, SupportUsername: m.support,
+		Access: m.access, Invoice: m.invoice, Checkout: m.checkout, SyncCard: m.syncCard,
+		Users: m.users, SupportUsername: m.support,
 	}), m.auth)
 }

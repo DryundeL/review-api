@@ -132,6 +132,43 @@ func TestValidateSupportUsername(t *testing.T) {
 	}
 }
 
+func TestValidateYooKassa(t *testing.T) {
+	t.Parallel()
+	const secret = "test_secret_key"
+	for name, tc := range map[string]struct {
+		shop, key, appURL string
+		ok                bool
+	}{
+		"off":              {"", "", "", true},
+		"on":               {"100500", secret, "https://app.example.com/", true},
+		"no key":           {"100500", "", "https://app.example.com/", false},
+		"no shop":          {"", secret, "https://app.example.com/", false},
+		"no app address":   {"100500", secret, "", false},
+		"http app address": {"100500", secret, "http://app.example.com/", false},
+	} {
+		cfg := &Config{
+			Database: DatabaseConfig{Host: "h", Port: "5432", DBName: "d", Password: "p"},
+			Redis:    RedisConfig{Host: "h", Port: "6379"},
+			App: AppConfig{
+				Env: "development", TelegramBotToken: "tok", TelegramBotUsername: "review_bot",
+				SupportUsername: "review_support",
+				JWTSecret:       strings.Repeat("s", 32), AdminToken: strings.Repeat("a", 32),
+				RateLimitPerMin: 60, WorkerBatch: 50, ReportHideThreshold: 10,
+				MediaStorageDir: "storage", MediaPublicPrefix: "/storage", MediaUploadsPerHour: 120,
+				ListsTemplateQuota: 50, ListsResultQuota: 200, ListsReportsPerHour: 20,
+				YooKassaShopID: tc.shop, YooKassaSecretKey: tc.key, MiniAppURL: tc.appURL,
+			},
+		}
+		err := cfg.Validate()
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if err != nil && (!strings.Contains(err.Error(), "YOOKASSA") || strings.Contains(err.Error(), secret)) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
 func TestValidateMedia(t *testing.T) {
 	t.Parallel()
 	valid := func() *Config {

@@ -20,13 +20,27 @@ import (
 	"review-api/internal/modules/billing/internal/application/command"
 	"review-api/internal/modules/billing/internal/application/ports"
 	"review-api/internal/modules/billing/internal/application/query"
+	"review-api/internal/modules/billing/internal/domain"
 	"review-api/internal/modules/billing/internal/infrastructure/quota"
 	"review-api/internal/platform/httpserver"
 )
 
 type fakePayments struct {
 	ports.Payments
-	access ports.Access
+	access   ports.Access
+	inserted []domain.Payment
+	storeErr error
+}
+
+func (f *fakePayments) LockUser(context.Context, uuid.UUID) error { return f.storeErr }
+
+func (f *fakePayments) Insert(_ context.Context, p domain.Payment) (bool, error) {
+	f.inserted = append(f.inserted, p)
+	return true, nil
+}
+
+func (f *fakePayments) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 func (f *fakePayments) Access(context.Context, uuid.UUID) (ports.Access, error) { return f.access, nil }
@@ -49,6 +63,21 @@ func (f *fakeStars) CreateInvoiceLink(_ context.Context, in contract.StarsInvoic
 	return f.link, f.err
 }
 
+type fakeCards struct {
+	ports.CardGateway
+	link    string
+	payment ports.CardPayment
+	err     error
+	asked   []string
+}
+
+func (f *fakeCards) Create(context.Context, uuid.UUID) (string, error) { return f.link, f.err }
+
+func (f *fakeCards) Payment(_ context.Context, id string) (ports.CardPayment, error) {
+	f.asked = append(f.asked, id)
+	return f.payment, f.err
+}
+
 // sameUser keeps one user id per server, so that the limit has something to count.
 type sameUser uuid.UUID
 
@@ -58,14 +87,22 @@ type server struct {
 	echo     *echo.Echo
 	payments *fakePayments
 	stars    *fakeStars
+	cards    *fakeCards
 	redis    *miniredis.Miniredis
 	user     uuid.UUID
 }
 
 func newServer(t *testing.T, users ports.Users) *server {
 	t.Helper()
+	return newServerWithCards(t, users, &fakeCards{link: "https://yoomoney.ru/checkout"})
+}
+
+// newServerWithCards leaves card payments off when cards is nil.
+func newServerWithCards(t *testing.T, users ports.Users, cards *fakeCards) *server {
+	t.Helper()
 	s := &server{
-		echo: echo.New(), payments: &fakePayments{}, redis: miniredis.RunT(t), user: uuid.New(),
+		cards: cards,
+		echo:  echo.New(), payments: &fakePayments{}, redis: miniredis.RunT(t), user: uuid.New(),
 		stars: &fakeStars{link: "https://t.me/$invoice"},
 	}
 	if users == nil {
@@ -83,12 +120,17 @@ func newServer(t *testing.T, users ports.Users) *server {
 			return next(c)
 		}
 	}
-	Register(s.echo.Group("/v1"), NewHandler(HandlerDeps{
+	deps := HandlerDeps{
 		Access:          query.NewAccessHandler(s.payments),
 		Invoice:         command.NewCreateStarsInvoiceHandler(s.payments, quota.NewRedis(rdb), s.stars),
 		Users:           users,
 		SupportUsername: "review_support",
-	}), auth)
+	}
+	if cards != nil {
+		deps.Checkout = command.NewCheckoutHandler(s.payments, quota.NewRedis(rdb), cards)
+		deps.SyncCard = command.NewSyncCardPaymentHandler(cards, s.payments, s.payments)
+	}
+	Register(s.echo.Group("/v1"), NewHandler(deps), auth)
 	return s
 }
 
@@ -128,7 +170,7 @@ func TestBillingNeedsUser(t *testing.T) {
 
 func TestUltimateStatus(t *testing.T) {
 	t.Parallel()
-	s := newServer(t, nil)
+	s := newServerWithCards(t, nil, nil)
 	check := func(want map[string]any) {
 		t.Helper()
 		rec := s.do(http.MethodGet, statusPath, true)

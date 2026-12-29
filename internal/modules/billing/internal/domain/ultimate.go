@@ -49,3 +49,8 @@ func CanBuyStars(paidUntil *time.Time, now time.Time) bool {
 func CanPrepay(paidUntil *time.Time, now time.Time) bool {
 	return paidUntil == nil || !paidUntil.After(now.Add(prepayWindow))
 }
+
+// CanBuyCard refuses while a Stars subscription runs: Telegram renews it, so a card would pay twice.
+func CanBuyCard(paidUntil, starsUntil *time.Time, now time.Time) bool {
+	return CanBuyStars(starsUntil, now) && CanPrepay(paidUntil, now)
+}

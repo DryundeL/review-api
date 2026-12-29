@@ -2,6 +2,7 @@ package billinghttp
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -17,8 +18,11 @@ import (
 )
 
 type HandlerDeps struct {
-	Access          *query.AccessHandler
-	Invoice         *command.CreateStarsInvoiceHandler
+	Access  *query.AccessHandler
+	Invoice *command.CreateStarsInvoiceHandler
+	// Checkout and SyncCard are nil when card payments are off.
+	Checkout        *command.CheckoutHandler
+	SyncCard        *command.SyncCardPaymentHandler
 	Users           ports.Users
 	SupportUsername string
 }
@@ -62,6 +66,9 @@ func (h *Handler) Status(c echo.Context) error {
 	out := statusResponse{
 		Active: access.Active, PriceStars: contract.PriceStars, SupportURL: "https://t.me/" + h.d.SupportUsername,
 	}
+	if h.d.Checkout != nil {
+		out.CardPrice = &priceResponse{Amount: contract.PriceCard, Currency: contract.CurrencyRUB}
+	}
 	if access.PaidUntil != nil {
 		out.PaidUntil = new(access.PaidUntil.UTC().Format(time.RFC3339))
 		out.Provider = &access.Provider
@@ -79,6 +86,57 @@ func (h *Handler) CreateInvoice(c echo.Context) error {
 		return mapError(err)
 	}
 	return c.JSON(http.StatusOK, linkResponse{URL: link})
+}
+
+func (h *Handler) CreateCheckout(c echo.Context) error {
+	userID, err := h.requireUser(c)
+	if err != nil {
+		return err
+	}
+	link, err := h.d.Checkout.Handle(c.Request().Context(), userID)
+	if err != nil {
+		return mapError(err)
+	}
+	return c.JSON(http.StatusOK, linkResponse{URL: link})
+}
+
+type yooKassaNotification struct {
+	Event  string `json:"event"`
+	Object struct {
+		ID        string `json:"id"`
+		PaymentID string `json:"payment_id"`
+	} `json:"object"`
+}
+
+// YooKassaWebhook takes only a payment id from the body, because notifications are not signed.
+// YooKassa repeats a notification until the answer is 200.
+func (h *Handler) YooKassaWebhook(c echo.Context) error {
+	var n yooKassaNotification
+	if err := c.Bind(&n); err != nil {
+		if he, ok := errors.AsType[*echo.HTTPError](err); ok && he.Code == http.StatusRequestEntityTooLarge {
+			return err
+		}
+		return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	}
+	var paymentID string
+	switch n.Event {
+	case "payment.succeeded":
+		paymentID = n.Object.ID
+	case "refund.succeeded":
+		paymentID = n.Object.PaymentID
+	default:
+		return c.NoContent(http.StatusOK)
+	}
+	ctx := c.Request().Context()
+	err := h.d.SyncCard.Handle(ctx, paymentID)
+	if errors.Is(err, contract.ErrInvalid) {
+		return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid payment id")
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "card payment not synced", "payment_id", paymentID, "error", err)
+		return mapError(contract.ErrUnavailable)
+	}
+	return c.NoContent(http.StatusOK)
 }
 
 func (h *Handler) requireUser(c echo.Context) (uuid.UUID, error) {

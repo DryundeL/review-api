@@ -43,13 +43,8 @@ func (h *CreateStarsInvoiceHandler) Handle(ctx context.Context, userID uuid.UUID
 	if !domain.CanBuyStars(access.PaidUntil, time.Now()) {
 		return "", contract.ErrAlreadyActive
 	}
-	allowed, err := h.limiter.Allow(ctx, userID)
-	if err != nil {
-		slog.ErrorContext(ctx, "payment link limiter unavailable", "user_id", userID, "error", err)
-		return "", contract.ErrUnavailable
-	}
-	if !allowed {
-		return "", contract.ErrLimited
+	if err := takeLink(ctx, h.limiter, userID); err != nil {
+		return "", err
 	}
 	linkCtx, cancel := context.WithTimeout(ctx, linkTimeout)
 	defer cancel()

@@ -60,6 +60,8 @@ type AppConfig struct {
 	TelegramBotUsername string
 	SupportUsername     string
 	JWTSecret           string
+	YooKassaShopID      string
+	YooKassaSecretKey   string
 	MiniAppURL          string
 	MiniAppName         string
 	AuthMaxAge          time.Duration
@@ -183,6 +185,8 @@ func Load() (*Config, error) {
 			TelegramBotUsername: os.Getenv("TELEGRAM_BOT_USERNAME"),
 			SupportUsername:     os.Getenv("SUPPORT_USERNAME"),
 			JWTSecret:           os.Getenv("JWT_SECRET"),
+			YooKassaShopID:      os.Getenv("YOOKASSA_SHOP_ID"),
+			YooKassaSecretKey:   os.Getenv("YOOKASSA_SECRET_KEY"),
 			MiniAppURL:          os.Getenv("MINI_APP_URL"),
 			MiniAppName:         getEnv("MINI_APP_NAME", "Review Hub"),
 			AuthMaxAge:          authMaxAge,
@@ -242,6 +246,15 @@ func (c *Config) Validate() error {
 	}
 	if len(c.App.AdminToken) < 32 || c.App.AdminToken == c.App.JWTSecret || c.App.AdminToken == c.App.TelegramBotToken {
 		return fmt.Errorf("ADMIN_TOKEN must be at least 32 characters and differ from JWT_SECRET and TELEGRAM_BOT_TOKEN")
+	}
+	if (c.App.YooKassaShopID == "") != (c.App.YooKassaSecretKey == "") {
+		return fmt.Errorf("YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY must be set together")
+	}
+	if c.App.YooKassaShopID != "" {
+		u, err := url.Parse(strings.TrimSpace(c.App.MiniAppURL))
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return fmt.Errorf("MINI_APP_URL must be an https URL when YOOKASSA_SHOP_ID is set")
+		}
 	}
 	if c.App.RateLimitPerMin < 1 {
 		return fmt.Errorf("RATE_LIMIT_PER_MIN must be >= 1")

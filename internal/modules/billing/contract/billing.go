@@ -12,6 +12,10 @@ const (
 
 	CurrencyStars = "XTR"
 	PriceStars    = 50
+
+	CurrencyRUB = "RUB"
+	PriceCard   = 9900 // kopecks
+
 	// Period is the only subscription period Telegram accepts.
 	Period = 30 * 24 * time.Hour
 )

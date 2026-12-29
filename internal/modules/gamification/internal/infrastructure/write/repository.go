@@ -14,6 +14,7 @@ import (
 	"review-api/internal/modules/gamification/contract"
 	"review-api/internal/modules/gamification/internal/application/ports"
 	"review-api/internal/modules/gamification/internal/domain"
+	"review-api/internal/modules/gamification/internal/infrastructure/read"
 	"review-api/internal/platform/transaction"
 )
 
@@ -224,19 +225,7 @@ func (r *Repository) Equip(ctx context.Context, userID uuid.UUID, slots ports.Eq
 		return ports.Profile{}, mapWriteError(err)
 	}
 	// Answer with what others see: a lapsed subscription hides Ultimate items left in other slots.
-	const visible = `
-		SELECT p.user_id, p.points_balance,
-			COALESCE(ac.background, ''), COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''),
-			COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
-		FROM gamification_profiles p
-		INNER JOIN author_cosmetics ac ON ac.user_id = p.user_id
-		WHERE p.user_id = $1
-	`
-	var p ports.Profile
-	err := r.queryRow(ctx, visible, userID).Scan(
-		&p.UserID, &p.PointsBalance, &p.EquippedBackground, &p.EquippedAvatarFrame, &p.EquippedBackdrop,
-		&p.EquippedNameplate, &p.EquippedBadge,
-	)
+	p, err := read.ScanVisibleProfile(r.queryRow(ctx, read.VisibleProfileSQL, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.Profile{}, contract.ErrNotFound
 	}

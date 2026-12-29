@@ -56,25 +56,14 @@ func (r *Repository) GetMe(ctx context.Context, userID uuid.UUID) (ports.Me, err
 	if _, err := r.pool.Exec(ctx, ensure, userID); err != nil {
 		return ports.Me{}, fmt.Errorf("ensure profile: %w", err)
 	}
-	const q = `
-		SELECT p.user_id, p.points_balance,
-			COALESCE(ac.background, ''), COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''),
-			COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
-		FROM gamification_profiles p
-		INNER JOIN author_cosmetics ac ON ac.user_id = p.user_id
-		WHERE p.user_id = $1
-	`
-	var me ports.Me
-	err := r.pool.QueryRow(ctx, q, userID).Scan(
-		&me.UserID, &me.PointsBalance, &me.EquippedBackground, &me.EquippedAvatarFrame, &me.EquippedBackdrop,
-		&me.EquippedNameplate, &me.EquippedBadge,
-	)
+	profile, err := ScanVisibleProfile(r.pool.QueryRow(ctx, VisibleProfileSQL, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.Me{}, contract.ErrNotFound
 	}
 	if err != nil {
 		return ports.Me{}, fmt.Errorf("get me: %w", err)
 	}
+	me := ports.Me{Profile: profile}
 	const owned = `
 		SELECT i.code
 		FROM shop_purchases p
@@ -165,19 +154,7 @@ func (r *Repository) ListProgress(ctx context.Context, userID uuid.UUID) ([]port
 }
 
 func (r *Repository) GetCosmetics(ctx context.Context, userID uuid.UUID) (ports.Profile, error) {
-	const q = `
-		SELECT p.user_id, p.points_balance,
-			COALESCE(ac.background, ''), COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''),
-			COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
-		FROM gamification_profiles p
-		INNER JOIN author_cosmetics ac ON ac.user_id = p.user_id
-		WHERE p.user_id = $1
-	`
-	var p ports.Profile
-	err := r.pool.QueryRow(ctx, q, userID).Scan(
-		&p.UserID, &p.PointsBalance, &p.EquippedBackground, &p.EquippedAvatarFrame, &p.EquippedBackdrop,
-		&p.EquippedNameplate, &p.EquippedBadge,
-	)
+	p, err := ScanVisibleProfile(r.pool.QueryRow(ctx, VisibleProfileSQL, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.Profile{UserID: userID}, nil
 	}

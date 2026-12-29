@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,6 +26,13 @@ type Payment struct {
 	PaidAt         time.Time
 	ExpiresAt      time.Time
 	RefundedAt     *time.Time
+}
+
+var cardPaymentID = regexp.MustCompile(`^[0-9a-f-]{36}$`)
+
+// IsCardPaymentID checks the form of a YooKassa payment id.
+func IsCardPaymentID(id string) bool {
+	return cardPaymentID.MatchString(id)
 }
 
 func NewPayload(subscriptionID uuid.UUID) string {

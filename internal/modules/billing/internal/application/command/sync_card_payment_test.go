@@ -1,8 +1,10 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +53,24 @@ func TestSyncCardPaymentIgnores(t *testing.T) {
 		err := h.Handle(context.Background(), testPaymentID)
 		if !errors.Is(err, tc.want) && (tc.want != errAny || err == nil) {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+}
+
+// Not parallel: it replaces the default logger.
+func TestSyncCardPaymentLogsAnUnpaidOne(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	cards := &fakeCards{payment: ports.CardPayment{ID: testPaymentID, Status: "pending"}}
+	if err := NewSyncCardPaymentHandler(cards, fakePayments{}, noTx{t}).Handle(context.Background(), testPaymentID); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"level=WARN", "payment_id=" + testPaymentID, "status=pending"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("no %s in the log: %s", want, logs.String())
 		}
 	}
 }

@@ -35,7 +35,8 @@ type CardGateway interface {
 	Payment(ctx context.Context, id string) (CardPayment, error)
 	// Refund returns everything not refunded yet; the status is pending, succeeded or canceled.
 	Refund(ctx context.Context, payment CardPayment) (status string, err error)
-	Succeeded(ctx context.Context, since time.Time) ([]CardPayment, error)
+	// Succeeded returns the ids of payments captured since then, the earliest created first.
+	Succeeded(ctx context.Context, since time.Time) ([]string, error)
 }
 
 // Access is the current subscription; it is empty without one. In the extra day after the
@@ -48,6 +49,8 @@ type Access struct {
 
 type Payments interface {
 	Access(ctx context.Context, userID uuid.UUID) (Access, error)
+	// LastPaidUntil is the end of the last period that is not refunded, however long ago it was; nil without one.
+	LastPaidUntil(ctx context.Context, userID uuid.UUID) (*time.Time, error)
 	SubscriptionOwner(ctx context.Context, subscriptionID uuid.UUID) (uuid.UUID, bool, error)
 	// LockUser serializes the payments of one user until the transaction ends; contract.ErrNotFound if there is none.
 	LockUser(ctx context.Context, userID uuid.UUID) error

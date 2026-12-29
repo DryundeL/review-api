@@ -74,6 +74,16 @@ func (r *Repository) Access(ctx context.Context, userID uuid.UUID) (ports.Access
 	return access, nil
 }
 
+func (r *Repository) LastPaidUntil(ctx context.Context, userID uuid.UUID) (*time.Time, error) {
+	var until *time.Time
+	err := r.queryRow(ctx, `SELECT MAX(expires_at) FROM ultimate_payments
+		WHERE user_id = $1 AND refunded_at IS NULL`, userID).Scan(&until)
+	if err != nil {
+		return nil, fmt.Errorf("read last paid period: %w", err)
+	}
+	return until, nil
+}
+
 func (r *Repository) SubscriptionOwner(ctx context.Context, subscriptionID uuid.UUID) (uuid.UUID, bool, error) {
 	var owner uuid.UUID
 	err := r.queryRow(ctx, `SELECT user_id FROM ultimate_payments WHERE subscription_id = $1

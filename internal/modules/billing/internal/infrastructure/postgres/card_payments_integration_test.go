@@ -110,20 +110,22 @@ func TestCardPeriodStart(t *testing.T) {
 	cards, repo, card := newCardSync(d)
 	now := time.Now().Truncate(time.Second)
 	for i, tc := range []struct {
-		name  string
-		hours int
-		// wantFrom is where the new period starts, in hours from now.
-		wantFrom int
+		name string
+		// All in hours from now: the end of the old period, the new payment, the start of its period.
+		end, paidAt, wantFrom int
+		refunded              bool
 	}{
-		{"days left", 48, 48},
-		{"extra day", -12, 0},
-		{"long ago", -100, 0},
+		{name: "days left", end: 48, wantFrom: 48},
+		{name: "extra day", end: -12},
+		{name: "long ago", end: -100},
+		{name: "stored late", end: -26, paidAt: -72, wantFrom: -26},
+		{name: "old period refunded", end: 48, refunded: true},
 	} {
 		user := d.user(i + 1)
-		d.exec(`INSERT INTO ultimate_payments (provider, payment_id, user_id, amount, currency, paid_at, expires_at)
-			VALUES ('yookassa', $1, $2, 9900, 'RUB', $3, $4)`,
-			uuid.NewString(), user, now.Add(-30*24*time.Hour), now.Add(time.Duration(tc.hours)*time.Hour))
-		if err := card.Handle(d.ctx, cards.add(user, now)); err != nil {
+		d.exec(`INSERT INTO ultimate_payments (provider, payment_id, user_id, amount, currency, paid_at, expires_at, refunded_at)
+			VALUES ('yookassa', $1, $2, 9900, 'RUB', $3, $4, CASE WHEN $5 THEN now() END)`,
+			uuid.NewString(), user, now.Add(-40*24*time.Hour), now.Add(time.Duration(tc.end)*time.Hour), tc.refunded)
+		if err := card.Handle(d.ctx, cards.add(user, now.Add(time.Duration(tc.paidAt)*time.Hour))); err != nil {
 			t.Fatal(err)
 		}
 		want := now.Add(time.Duration(tc.wantFrom)*time.Hour + contract.Period)

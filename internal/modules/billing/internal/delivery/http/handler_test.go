@@ -34,6 +34,8 @@ type fakePayments struct {
 
 func (f *fakePayments) LockUser(context.Context, uuid.UUID) error { return f.storeErr }
 
+func (f *fakePayments) LastPaidUntil(context.Context, uuid.UUID) (*time.Time, error) { return nil, nil }
+
 func (f *fakePayments) Insert(_ context.Context, p domain.Payment) (bool, error) {
 	f.inserted = append(f.inserted, p)
 	return true, nil

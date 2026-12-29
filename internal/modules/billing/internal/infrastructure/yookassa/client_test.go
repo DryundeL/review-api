@@ -76,8 +76,9 @@ func TestCreate(t *testing.T) {
 		}
 		keys = append(keys, r.Header.Get("Idempotence-Key"))
 		want := map[string]any{
-			"amount":  map[string]any{"value": "99.00", "currency": "RUB"},
-			"capture": true,
+			"amount":      map[string]any{"value": "99.00", "currency": "RUB"},
+			"capture":     true,
+			"description": "review-hub ultimate, 30 days",
 			"confirmation": map[string]any{
 				"type": "redirect", "return_url": "https://app.example.com/ultimate",
 			},
@@ -250,9 +251,10 @@ func TestRefund(t *testing.T) {
 
 func TestSucceeded(t *testing.T) {
 	t.Parallel()
-	item := func(id string) string {
-		return `{"id":"` + id + `","status":"succeeded","amount":{"value":"99.00","currency":"RUB"}}`
+	item := func(id, amount string) string {
+		return `{"id":"` + id + `","status":"succeeded","amount":{"value":"` + amount + `","currency":"RUB"}}`
 	}
+	oldest, middle, newest := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	var cursors []string
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		checkAuth(t, r)
@@ -263,18 +265,28 @@ func TestSucceeded(t *testing.T) {
 		}
 		cursors = append(cursors, q.Get("cursor"))
 		if q.Get("cursor") == "" {
-			answer(http.StatusOK, `{"type":"list","items":[`+item("a")+`,`+item("b")+`],"next_cursor":"next & more"}`)(w, r)
+			answer(http.StatusOK, `{"type":"list","items":[`+item(newest, "99.00")+`,`+item(middle, "odd")+`],"next_cursor":"next & more"}`)(w, r)
 			return
 		}
-		answer(http.StatusOK, `{"type":"list","items":[`+item("c")+`]}`)(w, r)
+		answer(http.StatusOK, `{"type":"list","items":[`+item(oldest, "99.00")+`]}`)(w, r)
 	})
 	since := time.Date(2026, 12, 26, 12, 0, 0, 0, time.FixedZone("MSK", 3*60*60))
 	got, err := c.Succeeded(context.Background(), since)
-	if err != nil || len(got) != 3 || got[0].ID != "a" || got[1].ID != "b" || got[2].ID != "c" || got[2].Amount != 9900 {
-		t.Fatalf("payments = %+v, %v", got, err)
+	if want := []string{oldest, middle, newest}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("payments = %q, %v, want %q", got, err, want)
 	}
 	if !reflect.DeepEqual(cursors, []string{"", "next & more"}) {
 		t.Fatalf("cursors = %q", cursors)
+	}
+}
+
+func TestSucceededRefusesItemsWithoutID(t *testing.T) {
+	t.Parallel()
+	for _, item := range []string{`{}`, `{"id":"../refunds"}`, `{"id":1}`} {
+		c := testClient(t, answer(http.StatusOK, `{"type":"list","items":[{"id":"`+paymentID+`"},`+item+`]}`))
+		if got, err := c.Succeeded(context.Background(), time.Now()); err == nil {
+			t.Errorf("%s: payments = %q", item, got)
+		}
 	}
 }
 

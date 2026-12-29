@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,8 +13,6 @@ import (
 	"review-api/internal/modules/billing/internal/domain"
 	"review-api/internal/platform/transaction"
 )
-
-var cardPaymentID = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 
 type SyncCardPaymentHandler struct {
 	cards    ports.CardGateway
@@ -30,7 +27,7 @@ func NewSyncCardPaymentHandler(cards ports.CardGateway, payments ports.Payments,
 // Handle brings one stored payment in line with YooKassa. The id may come from anyone; every
 // fact comes from the API. A payment that gives no access is not an error, repeating cannot help it.
 func (h *SyncCardPaymentHandler) Handle(ctx context.Context, paymentID string) error {
-	if !cardPaymentID.MatchString(paymentID) {
+	if !domain.IsCardPaymentID(paymentID) {
 		return contract.ErrInvalid
 	}
 	p, err := h.cards.Payment(ctx, paymentID)
@@ -42,6 +39,8 @@ func (h *SyncCardPaymentHandler) Handle(ctx context.Context, paymentID string) e
 		return err
 	}
 	if p.Status != "succeeded" {
+		// The notification may be ahead of the API.
+		slog.WarnContext(ctx, "card payment is not paid", "payment_id", paymentID, "status", p.Status)
 		return nil
 	}
 	if p.Currency != contract.CurrencyRUB || p.UserID == uuid.Nil {
@@ -68,17 +67,18 @@ func (h *SyncCardPaymentHandler) Handle(ctx context.Context, paymentID string) e
 
 func (h *SyncCardPaymentHandler) store(ctx context.Context, p ports.CardPayment) error {
 	return h.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		// The lock comes first: a payment handled in parallel must be visible to Access.
+		// The lock comes first: a payment handled in parallel must be visible below.
 		if err := h.payments.LockUser(ctx, p.UserID); err != nil {
 			return err
 		}
-		access, err := h.payments.Access(ctx, p.UserID)
+		// Not Access: it is about now, while a payment stored late continues the period it was made in.
+		paidUntil, err := h.payments.LastPaidUntil(ctx, p.UserID)
 		if err != nil {
 			return err
 		}
 		start := p.PaidAt
-		if access.PaidUntil != nil && access.PaidUntil.After(start) {
-			start = *access.PaidUntil
+		if paidUntil != nil && paidUntil.After(start) {
+			start = *paidUntil
 		}
 		_, err = h.payments.Insert(ctx, domain.Payment{
 			Provider: contract.ProviderYooKassa, ID: p.ID, UserID: p.UserID, Amount: p.Amount, Currency: p.Currency,

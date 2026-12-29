@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,12 +20,16 @@ import (
 
 	"review-api/internal/modules/billing/contract"
 	"review-api/internal/modules/billing/internal/application/ports"
+	"review-api/internal/modules/billing/internal/domain"
 )
 
 const (
 	apiBase         = "https://api.yookassa.ru/v3"
 	requestTimeout  = 10 * time.Second
 	maxResponseSize = 1 << 20
+
+	// Buyers see it on the payment page.
+	description = "review-hub ultimate, 30 days"
 
 	pageSize = 100
 	maxPages = 100
@@ -72,6 +77,7 @@ type metadata struct {
 
 type createRequest struct {
 	Amount       money               `json:"amount"`
+	Description  string              `json:"description"`
 	Capture      bool                `json:"capture"`
 	Confirmation confirmationRequest `json:"confirmation"`
 	Metadata     metadata            `json:"metadata"`
@@ -104,6 +110,7 @@ func (c *Client) Create(ctx context.Context, userID uuid.UUID) (string, error) {
 	}
 	err := c.do(ctx, http.MethodPost, "/payments", uuid.NewString(), createRequest{
 		Amount:       money{Value: formatKopecks(contract.PriceCard), Currency: contract.CurrencyRUB},
+		Description:  description,
 		Capture:      true,
 		Confirmation: confirmationRequest{Type: "redirect", ReturnURL: c.returnURL},
 		Metadata:     metadata{UserID: userID.String()},
@@ -140,30 +147,33 @@ func (c *Client) Refund(ctx context.Context, p ports.CardPayment) (string, error
 	return refund.Status, err
 }
 
-func (c *Client) Succeeded(ctx context.Context, since time.Time) ([]ports.CardPayment, error) {
+func (c *Client) Succeeded(ctx context.Context, since time.Time) ([]string, error) {
 	query := url.Values{
 		"status":          {"succeeded"},
 		"captured_at.gte": {since.UTC().Format(time.RFC3339)},
 		"limit":           {strconv.Itoa(pageSize)},
 	}
-	var out []ports.CardPayment
+	var ids []string
 	for range maxPages {
 		var page struct {
-			Items      []payment `json:"items"`
-			NextCursor string    `json:"next_cursor"`
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+			NextCursor string `json:"next_cursor"`
 		}
 		if err := c.do(ctx, http.MethodGet, "/payments?"+query.Encode(), "", nil, &page); err != nil {
 			return nil, err
 		}
 		for _, item := range page.Items {
-			p, err := cardPayment(item)
-			if err != nil {
-				return nil, err
+			if !domain.IsCardPaymentID(item.ID) {
+				return nil, errors.New("yookassa: payment without a valid id in the list")
 			}
-			out = append(out, p)
+			ids = append(ids, item.ID)
 		}
 		if page.NextCursor == "" {
-			return out, nil
+			// YooKassa lists the newest first.
+			slices.Reverse(ids)
+			return ids, nil
 		}
 		query.Set("cursor", page.NextCursor)
 	}

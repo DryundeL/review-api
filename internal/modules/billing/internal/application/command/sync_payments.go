@@ -71,7 +71,11 @@ func (h *SyncPaymentsHandler) syncStars(ctx context.Context) error {
 		var err error
 		switch {
 		case t.Refund:
-			err = h.payments.MarkRefunded(ctx, contract.ProviderStars, t.ChargeID, t.PaidAt)
+			at := t.PaidAt
+			if at.IsZero() {
+				at = time.Now()
+			}
+			err = h.payments.MarkRefunded(ctx, contract.ProviderStars, t.ChargeID, at)
 			if errors.Is(err, contract.ErrNotFound) {
 				err = nil
 			}

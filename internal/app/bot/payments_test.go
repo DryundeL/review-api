@@ -26,14 +26,16 @@ var testUserID = uuid.MustParse("6f9619ff-8b86-4011-b42d-00c04fc964ff")
 type fakeBilling struct {
 	calls    *[]string
 	err      error
+	left     time.Duration // time to the deadline of the last check
 	receipt  billingcontract.StarsReceipt
 	checked  billingcontract.StarsPreCheckout
 	recorded billingcontract.StarsPayment
 	refunded string
 }
 
-func (f *fakeBilling) CheckStarsPayment(_ context.Context, q billingcontract.StarsPreCheckout) error {
+func (f *fakeBilling) CheckStarsPayment(ctx context.Context, q billingcontract.StarsPreCheckout) error {
 	*f.calls = append(*f.calls, "check")
+	f.left = timeLeft(ctx)
 	f.checked = q
 	return f.err
 }
@@ -50,14 +52,36 @@ func (f *fakeBilling) RecordStarsRefund(_ context.Context, chargeID string) erro
 	return f.err
 }
 
+// timeLeft is zero without a deadline.
+func timeLeft(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return 0
+	}
+	return time.Until(deadline)
+}
+
 type payerUsers struct {
 	fakeUsers
-	calls *[]string
+	calls  *[]string
+	idErr  error
+	left   time.Duration // time to the deadline of the last EnsureUser
+	idLeft time.Duration // the same for UserID
 }
 
 func (p *payerUsers) EnsureUser(ctx context.Context, profile contract.TelegramProfile) error {
 	*p.calls = append(*p.calls, "ensure")
+	p.left = timeLeft(ctx)
 	return p.fakeUsers.EnsureUser(ctx, profile)
+}
+
+func (p *payerUsers) UserID(ctx context.Context, _ int64) (uuid.UUID, error) {
+	*p.calls = append(*p.calls, "user id")
+	p.idLeft = timeLeft(ctx)
+	if p.idErr != nil {
+		return uuid.Nil, p.idErr
+	}
+	return testUserID, nil
 }
 
 type paymentBot struct {
@@ -67,7 +91,8 @@ type paymentBot struct {
 	logs    *bytes.Buffer
 	calls   []string // users, billing and Telegram calls in order
 	bodies  map[string]map[string]any
-	status  int // non-zero makes Telegram reject every call with this code
+	status  int           // non-zero makes Telegram reject every call with this code
+	left    time.Duration // time to the deadline of the last Telegram call
 }
 
 func newPaymentBot(t *testing.T) *paymentBot {
@@ -89,6 +114,10 @@ func newPaymentBot(t *testing.T) *paymentBot {
 	t.Cleanup(srv.Close)
 	client := NewClient("123456:abcDEF_token-1")
 	client.base = srv.URL
+	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		b.left = timeLeft(r.Context())
+		return http.DefaultTransport.RoundTrip(r)
+	})
 	b.users = &payerUsers{calls: &b.calls}
 	b.billing = &fakeBilling{calls: &b.calls}
 	b.app = &App{
@@ -107,6 +136,15 @@ func (b *paymentBot) assertPrivacy(t *testing.T) {
 	for _, secret := range []string{"Annabel", "annabel_handle", "abcDEF_token", "telegram_id"} {
 		if strings.Contains(b.logs.String(), secret) {
 			t.Errorf("log contains %q: %s", secret, b.logs)
+		}
+	}
+}
+
+func (b *paymentBot) assertLog(t *testing.T, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(b.logs.String(), part) {
+			t.Errorf("log lacks %q: %s", part, b.logs)
 		}
 	}
 }
@@ -165,7 +203,7 @@ func TestPreCheckoutRefusals(t *testing.T) {
 		ru, en string
 	}{
 		{billingcontract.ErrForeignInvoice, "счёт", "invoice"},
-		{billingcontract.ErrNotFound, "/start", "/start"},
+		{billingcontract.ErrNotFound, "/paysupport", "/paysupport"},
 		{billingcontract.ErrLinkUsed, "другой человек", "Someone else"},
 		{billingcontract.ErrAlreadyActive, "3 дн", "3 days"},
 	} {
@@ -181,6 +219,11 @@ func TestPreCheckoutRefusals(t *testing.T) {
 				t.Errorf("%v/%s: answer = %#v", tc.err, lang, body)
 			}
 			seen[text] = true
+			// The id is only for the log, so Telegram gets its answer first.
+			if want := []string{"ensure", "check", "answerPreCheckoutQuery", "user id"}; !slices.Equal(b.calls, want) {
+				t.Errorf("%v/%s: calls = %v, want %v", tc.err, lang, b.calls, want)
+			}
+			b.assertLog(t, "pre-checkout refused", "user_id="+testUserID.String())
 			b.assertPrivacy(t)
 		}
 	}
@@ -212,8 +255,71 @@ func TestPreCheckoutExpiredQueryIsSkipped(t *testing.T) {
 	if err := b.app.handle(context.Background(), preCheckout("en")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.logs.String(), "pre-checkout not answered") {
-		t.Fatalf("log = %s", b.logs)
+	b.assertLog(t, "pre-checkout not answered", "user_id="+testUserID.String())
+	b.assertPrivacy(t)
+}
+
+func TestPreCheckoutInvalidIDIsSkipped(t *testing.T) {
+	t.Parallel()
+	for name, id := range map[string]string{"empty": "", "too long": strings.Repeat("1", 257)} {
+		b := newPaymentBot(t)
+		update := preCheckout("en")
+		update.PreCheckoutQuery.ID = id
+		if err := b.app.handle(context.Background(), update); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if want := []string{"user id"}; !slices.Equal(b.calls, want) {
+			t.Errorf("%s: calls = %v, want %v", name, b.calls, want)
+		}
+		b.assertLog(t, "pre-checkout skipped", "user_id="+testUserID.String())
+		b.assertPrivacy(t)
+	}
+}
+
+// Telegram waits 10 seconds, for the profile, the decision and the answer together.
+func TestPreCheckoutDeadline(t *testing.T) {
+	t.Parallel()
+	b := newPaymentBot(t)
+	if err := b.app.handle(context.Background(), preCheckout("en")); err != nil {
+		t.Fatal(err)
+	}
+	for name, left := range map[string]time.Duration{"profile": b.users.left, "billing": b.billing.left, "answer": b.left} {
+		if left <= 0 || left > 8*time.Second {
+			t.Errorf("%s: time left = %v, want at most 8s", name, left)
+		}
+	}
+	if b.left > b.users.left {
+		t.Errorf("answer has %v, more than the %v left for the profile", b.left, b.users.left)
+	}
+}
+
+// The user id is only for logs: without it the payer is still answered and the payment stored.
+func TestPaymentsWithoutUserID(t *testing.T) {
+	t.Parallel()
+	for _, idErr := range []error{contract.ErrNotFound, errors.New("db down")} {
+		b := newPaymentBot(t)
+		b.users.err, b.users.idErr = contract.ErrInvalidProfile, idErr
+		b.billing.receipt = billingcontract.StarsReceipt{First: true, PaidUntil: time.Now().Add(time.Hour)}
+		if err := b.app.handle(context.Background(), preCheckout("en")); err != nil {
+			t.Fatalf("%v: pre-checkout: %v", idErr, err)
+		}
+		if err := b.app.handle(context.Background(), paymentUpdate("en")); err != nil {
+			t.Fatalf("%v: payment: %v", idErr, err)
+		}
+		want := []string{
+			"ensure", "check", "answerPreCheckoutQuery", "user id",
+			"ensure", "record", "sendMessage", "user id",
+		}
+		if !slices.Equal(b.calls, want) {
+			t.Errorf("%v: calls = %v, want %v", idErr, b.calls, want)
+		}
+		if b.users.idLeft <= 0 || b.users.idLeft > time.Second {
+			t.Errorf("%v: time for the user id = %v, want at most 1s", idErr, b.users.idLeft)
+		}
+		if strings.Contains(b.logs.String(), "user_id") {
+			t.Errorf("%v: log has an unknown user id: %s", idErr, b.logs)
+		}
+		b.assertPrivacy(t)
 	}
 }
 
@@ -241,6 +347,9 @@ func TestSuccessfulPayment(t *testing.T) {
 		if text := b.bodies["sendMessage"]["text"]; text != want {
 			t.Fatalf("text = %q, want %q", text, want)
 		}
+		if b.left <= 0 || b.left > 2*time.Second {
+			t.Fatalf("time for the message = %v, want at most 2s", b.left)
+		}
 	}
 }
 
@@ -260,6 +369,20 @@ func TestSuccessfulPaymentWithoutExpiration(t *testing.T) {
 	// Not the first payment: no message.
 	if calls := []string{"ensure", "record"}; !slices.Equal(b.calls, calls) {
 		t.Fatalf("calls = %v", b.calls)
+	}
+}
+
+// Billing refuses a zero time, and the daily check stores the payment with the date from the history.
+func TestSuccessfulPaymentWithoutDate(t *testing.T) {
+	t.Parallel()
+	b := newPaymentBot(t)
+	update := paymentUpdate("en")
+	update.Message.Date = 0
+	if err := b.app.handle(context.Background(), update); err != nil {
+		t.Fatal(err)
+	}
+	if !b.billing.recorded.PaidAt.IsZero() {
+		t.Fatalf("paid = %v, want zero", b.billing.recorded.PaidAt)
 	}
 }
 
@@ -305,9 +428,10 @@ func TestSuccessfulPaymentWithInvalidProfile(t *testing.T) {
 	if err := b.app.handle(context.Background(), paymentUpdate("en")); err != nil {
 		t.Fatal(err)
 	}
-	if calls := []string{"ensure", "record"}; !slices.Equal(b.calls, calls) {
+	if calls := []string{"ensure", "record", "user id"}; !slices.Equal(b.calls, calls) {
 		t.Fatalf("calls = %v", b.calls)
 	}
+	b.assertLog(t, "payer profile is invalid", "user_id="+testUserID.String())
 	b.assertPrivacy(t)
 }
 

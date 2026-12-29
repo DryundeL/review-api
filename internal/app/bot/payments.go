@@ -4,12 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
-
-	"github.com/google/uuid"
 
 	billingcontract "review-api/internal/modules/billing/contract"
 	"review-api/internal/modules/users/contract"
+)
+
+const (
+	// preCheckoutTimeout leaves a margin of the 10 seconds Telegram waits for an answer.
+	preCheckoutTimeout = 8 * time.Second
+	// Updates are handled one by one, so these two hold up the next pre-checkout.
+	activeMessageTimeout = 2 * time.Second
+	payerTimeout         = time.Second
 )
 
 type billingGateway interface {
@@ -18,26 +25,45 @@ type billingGateway interface {
 	RecordStarsRefund(ctx context.Context, chargeID string) error
 }
 
-// handlePreCheckout must answer within 10 seconds, so it does nothing but decide.
+// handlePreCheckout must answer in time, so it does nothing but decide and logs after the answer.
 func (a *App) handlePreCheckout(ctx context.Context, q *PreCheckoutQuery) error {
 	if q.From == nil {
 		return nil
 	}
-	userID, err := a.ensurePayer(ctx, q.From)
+	if !validQueryID(q.ID) {
+		// It cannot be answered, and a returned error would repeat it forever.
+		a.log.Error("pre-checkout skipped, invalid id", a.payer(ctx, q.From.ID))
+		return nil
+	}
+	answerCtx, cancel := context.WithTimeout(ctx, preCheckoutTimeout)
+	defer cancel()
+	known, err := a.ensurePayer(answerCtx, q.From)
 	if err != nil {
 		return err
 	}
-	var refusal string
-	if err := a.billing.CheckStarsPayment(ctx, billingcontract.StarsPreCheckout{
-		TelegramID: q.From.ID, Currency: q.Currency, Payload: q.InvoicePayload,
-	}); err != nil {
-		var refused bool
-		if refusal, refused = paymentRefusal(isRussian(q.From.LanguageCode), err); !refused {
-			return err
-		}
-		a.log.Warn("pre-checkout refused", "user_id", userID, "reason", err)
+	if !known {
+		defer a.logInvalidPayer(ctx, q.From.ID)
 	}
-	return a.ignorePermanent(a.client.AnswerPreCheckout(ctx, q.ID, refusal), "pre-checkout not answered")
+	var refusal string
+	reason := a.billing.CheckStarsPayment(answerCtx, billingcontract.StarsPreCheckout{
+		TelegramID: q.From.ID, Currency: q.Currency, Payload: q.InvoicePayload,
+	})
+	if reason != nil {
+		var refused bool
+		if refusal, refused = paymentRefusal(isRussian(q.From.LanguageCode), reason); !refused {
+			return reason
+		}
+	}
+	err = a.client.AnswerPreCheckout(answerCtx, q.ID, refusal)
+	if reason != nil {
+		a.log.Warn("pre-checkout refused", a.payer(ctx, q.From.ID), "reason", reason)
+	}
+	var api *APIError
+	if errors.As(err, &api) && !api.Temporary() {
+		a.log.Warn("pre-checkout not answered", a.payer(ctx, q.From.ID), "error", err)
+		return nil
+	}
+	return err
 }
 
 // handleSuccessfulPayment returns only errors a repeated delivery can fix: the offset does not move
@@ -49,9 +75,12 @@ func (a *App) handleSuccessfulPayment(ctx context.Context, message *Message) err
 		a.log.Error("stars payment skipped, no payer", "payment_id", chargeID)
 		return nil
 	}
-	userID, err := a.ensurePayer(ctx, message.From)
+	known, err := a.ensurePayer(ctx, message.From)
 	if err != nil {
 		return err
+	}
+	if !known {
+		defer a.logInvalidPayer(ctx, message.From.ID)
 	}
 	payment := billingcontract.StarsPayment{
 		ChargeID:   chargeID,
@@ -59,15 +88,14 @@ func (a *App) handleSuccessfulPayment(ctx context.Context, message *Message) err
 		Payload:    paid.InvoicePayload,
 		TelegramID: message.From.ID,
 		Amount:     paid.TotalAmount,
-		PaidAt:     time.Unix(message.Date, 0),
-	}
-	if paid.SubscriptionExpirationDate > 0 {
-		payment.ExpiresAt = time.Unix(paid.SubscriptionExpirationDate, 0)
+		PaidAt:     unixTime(message.Date),
+		ExpiresAt:  unixTime(paid.SubscriptionExpirationDate),
 	}
 	receipt, err := a.billing.RecordStarsPayment(ctx, payment)
 	if errors.Is(err, billingcontract.ErrForeignInvoice) || errors.Is(err, billingcontract.ErrInvalid) ||
 		errors.Is(err, billingcontract.ErrNotFound) {
-		a.log.Error("stars payment skipped", "payment_id", chargeID, "user_id", userID, "error", err)
+		// One without a date is stored by the daily check, with the date from Telegram's history.
+		a.log.Error("stars payment skipped", "payment_id", chargeID, a.payer(ctx, message.From.ID), "error", err)
 		return nil
 	}
 	if err != nil {
@@ -78,8 +106,10 @@ func (a *App) handleSuccessfulPayment(ctx context.Context, message *Message) err
 	}
 	// The payment is stored: a message that cannot be delivered must not repeat the update.
 	text := activeMessage(isRussian(message.From.LanguageCode), receipt.PaidUntil)
-	if err := a.client.SendMessage(ctx, message.Chat.ID, text, nil); err != nil {
-		a.log.Warn("ultimate message not delivered", "payment_id", chargeID, "user_id", userID, "error", err)
+	sendCtx, cancel := context.WithTimeout(ctx, activeMessageTimeout)
+	defer cancel()
+	if err := a.client.SendMessage(sendCtx, message.Chat.ID, text, nil); err != nil {
+		a.log.Warn("ultimate message not delivered", "payment_id", chargeID, a.payer(ctx, message.From.ID), "error", err)
 	}
 	return nil
 }
@@ -93,20 +123,30 @@ func (a *App) handleRefundedPayment(ctx context.Context, refund *RefundedPayment
 	return err
 }
 
-// ensurePayer creates the profile as /start does and returns the user id for logs. A profile that
-// cannot be stored is not an error: billing then decides by what is already stored.
-func (a *App) ensurePayer(ctx context.Context, from *User) (uuid.UUID, error) {
-	if err := a.users.EnsureUser(ctx, telegramProfile(from)); err != nil {
-		if !errors.Is(err, contract.ErrInvalidProfile) {
-			return uuid.Nil, err
-		}
-		a.log.Warn("payer profile is invalid")
+// ensurePayer creates the profile as /start does. It reports false for a profile that cannot be
+// stored, which is not an error: billing then decides by what is already stored.
+func (a *App) ensurePayer(ctx context.Context, from *User) (bool, error) {
+	err := a.users.EnsureUser(ctx, telegramProfile(from))
+	if errors.Is(err, contract.ErrInvalidProfile) {
+		return false, nil
 	}
-	userID, err := a.users.UserID(ctx, from.ID)
-	if errors.Is(err, contract.ErrNotFound) {
-		return uuid.Nil, nil
+	return err == nil, err
+}
+
+func (a *App) logInvalidPayer(ctx context.Context, telegramID int64) {
+	a.log.Warn("payer profile is invalid", a.payer(ctx, telegramID))
+}
+
+// payer is the user id for a log line; an empty attribute, which slog leaves out, when it is not
+// known. It reads the database, so it is called only when the payment is already decided.
+func (a *App) payer(ctx context.Context, telegramID int64) slog.Attr {
+	ctx, cancel := context.WithTimeout(ctx, payerTimeout)
+	defer cancel()
+	userID, err := a.users.UserID(ctx, telegramID)
+	if err != nil {
+		return slog.Attr{}
 	}
-	return userID, err
+	return slog.Any("user_id", userID)
 }
 
 // paymentRefusal is false for errors that do not decide the payment.
@@ -117,8 +157,8 @@ func paymentRefusal(ru bool, err error) (string, bool) {
 		russian = "Этот счёт не подходит. Откройте страницу Ultimate и попробуйте ещё раз."
 		english = "This invoice is not valid. Open the Ultimate page and try again."
 	case errors.Is(err, billingcontract.ErrNotFound):
-		russian = "Не удалось найти ваш профиль. Отправьте боту /start и попробуйте ещё раз."
-		english = "Your profile was not found. Send /start to the bot and try again."
+		russian = "Не удалось найти ваш профиль. Напишите в поддержку: команда /paysupport в чате с ботом."
+		english = "Your profile was not found. Contact support: send /paysupport to the bot."
 	case errors.Is(err, billingcontract.ErrLinkUsed):
 		russian = "По этой ссылке уже платил другой человек. Получите свою на странице Ultimate."
 		english = "Someone else has already paid with this link. Get your own on the Ultimate page."

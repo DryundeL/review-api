@@ -30,6 +30,7 @@ type syncWorld struct {
 	cardErr   error
 	badCard   string
 	asked     []string
+	refundAt  time.Time
 }
 
 type starsPage struct {
@@ -84,7 +85,8 @@ func (w *syncWorld) FirstCharge(context.Context, uuid.UUID, uuid.UUID) (string, 
 	return "", nil
 }
 
-func (w *syncWorld) MarkRefunded(context.Context, string, string, time.Time) error {
+func (w *syncWorld) MarkRefunded(_ context.Context, _, _ string, at time.Time) error {
+	w.refundAt = at
 	return contract.ErrNotFound
 }
 
@@ -117,6 +119,19 @@ func TestSyncStarsPages(t *testing.T) {
 	}
 	if !slices.Equal(w.offsets, []int{0, 100, 200}) || !slices.Equal(w.stored, []string{"c2", "c3"}) {
 		t.Fatalf("offsets = %v, stored = %v", w.offsets, w.stored)
+	}
+}
+
+func TestSyncRefundWithoutDate(t *testing.T) {
+	t.Parallel()
+	refund := starTransaction("c1", true)
+	refund.PaidAt = time.Time{}
+	w := &syncWorld{pages: []starsPage{{found: []contract.StarTransaction{refund}, read: 1}}}
+	if err := w.sync(nil); err != nil {
+		t.Fatal(err)
+	}
+	if age := time.Since(w.refundAt); age < 0 || age > time.Minute {
+		t.Fatalf("refunded at %v, want now", w.refundAt)
 	}
 }
 

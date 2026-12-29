@@ -194,9 +194,13 @@ func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
 	return c.post(ctx, "answerCallbackQuery", payload, nil)
 }
 
+func validQueryID(id string) bool {
+	return id != "" && len(id) <= 256
+}
+
 // AnswerPreCheckout approves the payment when refusal is empty; otherwise Telegram shows it to the payer.
 func (c *Client) AnswerPreCheckout(ctx context.Context, id, refusal string) error {
-	if id == "" || len(id) > 256 {
+	if !validQueryID(id) {
 		return fmt.Errorf("telegram answerPreCheckoutQuery: invalid request")
 	}
 	payload := map[string]any{"pre_checkout_query_id": id, "ok": refusal == ""}
@@ -299,10 +303,10 @@ func (c *Client) StarTransactions(ctx context.Context, offset, limit int) (found
 		}
 		payment := contract.StarsPayment{
 			ChargeID: t.ID, Currency: contract.CurrencyStars, Payload: peer.InvoicePayload,
-			TelegramID: peer.User.ID, Amount: t.Amount, PaidAt: time.Unix(t.Date, 0),
+			TelegramID: peer.User.ID, Amount: t.Amount, PaidAt: unixTime(t.Date),
 		}
-		if peer.SubscriptionPeriod > 0 {
-			payment.ExpiresAt = time.Unix(t.Date+peer.SubscriptionPeriod, 0)
+		if t.Date > 0 && peer.SubscriptionPeriod > 0 {
+			payment.ExpiresAt = unixTime(t.Date + peer.SubscriptionPeriod)
 		}
 		found = append(found, contract.StarTransaction{StarsPayment: payment, Refund: refund})
 	}
@@ -372,6 +376,14 @@ func (c *Client) post(ctx context.Context, method string, payload any, result an
 		return fmt.Errorf("telegram %s: decode result", method)
 	}
 	return nil
+}
+
+// unixTime is zero, not 1970, for a date Telegram did not send.
+func unixTime(seconds int64) time.Time {
+	if seconds <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0)
 }
 
 func validToken(token string) bool {

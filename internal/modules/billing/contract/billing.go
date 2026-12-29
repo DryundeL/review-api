@@ -51,7 +51,7 @@ type StarsPayment struct {
 	ChargeID, Currency, Payload string
 	TelegramID                  int64
 	Amount                      int
-	PaidAt                      time.Time
+	PaidAt                      time.Time // zero when Telegram sent no date
 	ExpiresAt                   time.Time // zero when Telegram sent no expiration
 }
 

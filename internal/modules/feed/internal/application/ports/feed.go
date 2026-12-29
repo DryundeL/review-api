@@ -48,6 +48,8 @@ type AuthorRef struct {
 	IsFollowing bool
 	AvatarFrame string
 	Backdrop    string
+	Nameplate   string
+	Badge       string
 }
 
 // ListRef is what a list result card shows; type, format and template title come from its snapshot.

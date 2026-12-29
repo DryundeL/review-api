@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	gamificationcontract "review-api/internal/modules/gamification/contract"
 	"review-api/internal/modules/lists/internal/application/ports"
 	"review-api/internal/modules/lists/internal/application/query"
 	"review-api/internal/modules/lists/internal/domain"
@@ -14,9 +15,12 @@ import (
 const moderationHidden = "hidden"
 
 type authorJSON struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	PhotoURL string `json:"photoUrl,omitempty"`
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	PhotoURL    string `json:"photoUrl,omitempty"`
+	AvatarFrame string `json:"avatarFrame,omitempty"`
+	Nameplate   string `json:"nameplate,omitempty"`
+	Badge       string `json:"badge,omitempty"`
 }
 
 type tierJSON struct {
@@ -159,7 +163,12 @@ func idPtrJSON(id *uuid.UUID) *string {
 }
 
 func authorOf(a ports.AuthorRef) authorJSON {
-	return authorJSON{ID: a.ID.String(), Username: a.Username, PhotoURL: a.PhotoURL}
+	return authorJSON{
+		ID: a.ID.String(), Username: a.Username, PhotoURL: a.PhotoURL,
+		AvatarFrame: gamificationcontract.CosmeticURL(a.AvatarFrame),
+		Nameplate:   gamificationcontract.CosmeticURL(a.Nameplate),
+		Badge:       gamificationcontract.CosmeticURL(a.Badge),
+	}
 }
 
 func tiersJSON(in []domain.Tier) []tierJSON {

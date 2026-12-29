@@ -238,35 +238,28 @@ func (h *Handler) Equip(c echo.Context) error {
 		return httperr.New(http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body")
 	}
 	in := command.EquipInput{}
-	if v, ok := rawMap["background"]; ok {
+	for _, slot := range []struct {
+		field string
+		dst   **string
+	}{
+		{"background", &in.Background},
+		{"avatarFrame", &in.AvatarFrame},
+		{"backdrop", &in.Backdrop},
+		{"nameplate", &in.Nameplate},
+		{"badge", &in.Badge},
+	} {
+		v, ok := rawMap[slot.field]
+		if !ok {
+			continue
+		}
 		s, err := decodeOptionalString(v)
 		if err != nil {
 			return &httperr.Error{
 				Status: http.StatusUnprocessableEntity, Code: "VALIDATION_ERROR",
-				Message: "invalid equip", Details: map[string]string{"field": "background"},
+				Message: "invalid equip", Details: map[string]string{"field": slot.field},
 			}
 		}
-		in.Background = s
-	}
-	if v, ok := rawMap["avatarFrame"]; ok {
-		s, err := decodeOptionalString(v)
-		if err != nil {
-			return &httperr.Error{
-				Status: http.StatusUnprocessableEntity, Code: "VALIDATION_ERROR",
-				Message: "invalid equip", Details: map[string]string{"field": "avatarFrame"},
-			}
-		}
-		in.AvatarFrame = s
-	}
-	if v, ok := rawMap["backdrop"]; ok {
-		s, err := decodeOptionalString(v)
-		if err != nil {
-			return &httperr.Error{
-				Status: http.StatusUnprocessableEntity, Code: "VALIDATION_ERROR",
-				Message: "invalid equip", Details: map[string]string{"field": "backdrop"},
-			}
-		}
-		in.Backdrop = s
+		*slot.dst = s
 	}
 	profile, err := h.equip.Handle(c.Request().Context(), userID, in)
 	if err != nil {
@@ -386,6 +379,8 @@ type itemResponse struct {
 	IsActive  *bool  `json:"isActive,omitempty"`
 	// RewardOnly items cannot be bought; their price is 0.
 	RewardOnly bool `json:"rewardOnly,omitempty"`
+	// UltimateOnly items come with a subscription; their price is 0.
+	UltimateOnly bool `json:"ultimateOnly,omitempty"`
 }
 
 type listResponse struct {
@@ -402,6 +397,8 @@ type equippedResponse struct {
 	Background  string `json:"background,omitempty"`
 	AvatarFrame string `json:"avatarFrame,omitempty"`
 	Backdrop    string `json:"backdrop,omitempty"`
+	Nameplate   string `json:"nameplate,omitempty"`
+	Badge       string `json:"badge,omitempty"`
 }
 
 func publicItems(items []ports.ShopItem) []itemResponse {
@@ -410,6 +407,7 @@ func publicItems(items []ports.ShopItem) []itemResponse {
 		out = append(out, itemResponse{
 			ID: item.ID.String(), Code: item.Code, URL: item.URL, Kind: item.Kind,
 			Title: item.Title, Price: item.Price, SortOrder: item.SortOrder, RewardOnly: item.RewardOnly,
+			UltimateOnly: item.UltimateOnly,
 		})
 	}
 	return out
@@ -428,7 +426,7 @@ func adminItem(item ports.ShopItem) itemResponse {
 	return itemResponse{
 		ID: item.ID.String(), Code: item.Code, URL: item.URL, Kind: item.Kind,
 		Title: item.Title, Price: item.Price, SortOrder: item.SortOrder, IsActive: &active,
-		RewardOnly: item.RewardOnly,
+		RewardOnly: item.RewardOnly, UltimateOnly: item.UltimateOnly,
 	}
 }
 
@@ -449,6 +447,8 @@ func equippedJSON(p ports.Profile) equippedResponse {
 		Background:  contract.CosmeticURL(p.EquippedBackground),
 		AvatarFrame: contract.CosmeticURL(p.EquippedAvatarFrame),
 		Backdrop:    contract.CosmeticURL(p.EquippedBackdrop),
+		Nameplate:   contract.CosmeticURL(p.EquippedNameplate),
+		Badge:       contract.CosmeticURL(p.EquippedBadge),
 	}
 }
 

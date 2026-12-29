@@ -196,6 +196,8 @@ func TestPointsEconomyMigration(t *testing.T) {
 	check("after repeated events")
 
 	// An item created without a sort order goes before the reward items, which sit at the maximum.
+	// The repository reads the current schema.
+	d.up(55)
 	if next, err := write.NewRepository(d.pool).NextSort(d.ctx); err != nil || next != 10 {
 		t.Fatalf("next sort = %d, %v", next, err)
 	}
@@ -279,7 +281,7 @@ func TestZeroPointsKeepAchievements(t *testing.T) {
 
 func TestCompletionSet(t *testing.T) {
 	d := newTestDB(t)
-	d.up(53)
+	d.up(55)
 	repo := write.NewRepository(d.pool)
 	advance := d.advance()
 	tx := transaction.NewPgxManager(d.pool)

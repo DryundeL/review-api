@@ -47,11 +47,11 @@ func (r *Repository) UpdateItem(ctx context.Context, id uuid.UUID, title *string
 			sort_order = COALESCE($5, sort_order),
 			updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, code, url, kind, title, price, is_active, sort_order, reward_only
+		RETURNING id, code, url, kind, title, price, is_active, sort_order, reward_only, ultimate_only
 	`
 	var item ports.ShopItem
 	err := r.queryRow(ctx, q, id, title, price, active, sortOrder).Scan(
-		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly,
+		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly, &item.UltimateOnly,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ShopItem{}, contract.ErrNotFound
@@ -64,12 +64,12 @@ func (r *Repository) UpdateItem(ctx context.Context, id uuid.UUID, title *string
 
 func (r *Repository) GetItem(ctx context.Context, id uuid.UUID) (ports.ShopItem, error) {
 	const q = `
-		SELECT id, code, url, kind, title, price, is_active, sort_order, reward_only
+		SELECT id, code, url, kind, title, price, is_active, sort_order, reward_only, ultimate_only
 		FROM shop_items WHERE id = $1
 	`
 	var item ports.ShopItem
 	err := r.queryRow(ctx, q, id).Scan(
-		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly,
+		&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly, &item.UltimateOnly,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ShopItem{}, contract.ErrNotFound
@@ -80,9 +80,9 @@ func (r *Repository) GetItem(ctx context.Context, id uuid.UUID) (ports.ShopItem,
 	return item, nil
 }
 
-// NextSort skips reward items: they sit at the maximum to stay last.
+// NextSort skips reward and Ultimate items: they sit high to stay last.
 func (r *Repository) NextSort(ctx context.Context) (int, error) {
-	const q = `SELECT COALESCE(MAX(sort_order), 0) + 10 FROM shop_items WHERE NOT reward_only`
+	const q = `SELECT COALESCE(MAX(sort_order), 0) + 10 FROM shop_items WHERE NOT reward_only AND NOT ultimate_only`
 	var next int
 	if err := r.queryRow(ctx, q).Scan(&next); err != nil {
 		return 0, fmt.Errorf("next shop sort: %w", err)
@@ -159,7 +159,7 @@ func (r *Repository) Purchase(ctx context.Context, userID, itemID uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	if !item.IsActive || item.RewardOnly {
+	if !item.IsActive || item.RewardOnly || item.UltimateOnly {
 		return contract.ErrNotFound
 	}
 	if err := r.EnsureProfile(ctx, userID); err != nil {
@@ -187,43 +187,61 @@ func (r *Repository) Purchase(ctx context.Context, userID, itemID uuid.UUID) err
 	return nil
 }
 
-func (r *Repository) Equip(ctx context.Context, userID uuid.UUID, background, avatarFrame, backdrop *string) (ports.Profile, error) {
+func (r *Repository) Equip(ctx context.Context, userID uuid.UUID, slots ports.EquipSlots) (ports.Profile, error) {
 	if err := r.EnsureProfile(ctx, userID); err != nil {
 		return ports.Profile{}, err
 	}
-	if err := r.checkOwned(ctx, userID, background, domain.KindBackground); err != nil {
-		return ports.Profile{}, err
-	}
-	if err := r.checkOwned(ctx, userID, avatarFrame, domain.KindAvatarFrame); err != nil {
-		return ports.Profile{}, err
-	}
-	if err := r.checkOwned(ctx, userID, backdrop, domain.KindBackdrop); err != nil {
-		return ports.Profile{}, err
+	for _, slot := range []struct {
+		code *string
+		kind string
+	}{
+		{slots.Background, domain.KindBackground},
+		{slots.AvatarFrame, domain.KindAvatarFrame},
+		{slots.Backdrop, domain.KindBackdrop},
+		{slots.Nameplate, domain.KindNameplate},
+		{slots.Badge, domain.KindBadge},
+	} {
+		if err := r.checkOwned(ctx, userID, slot.code, slot.kind); err != nil {
+			return ports.Profile{}, err
+		}
 	}
 	const q = `
 		UPDATE gamification_profiles
 		SET equipped_background = CASE WHEN $2::boolean THEN $3 ELSE equipped_background END,
 			equipped_avatar_frame = CASE WHEN $4::boolean THEN $5 ELSE equipped_avatar_frame END,
 			equipped_backdrop = CASE WHEN $6::boolean THEN $7 ELSE equipped_backdrop END,
+			equipped_nameplate = CASE WHEN $8::boolean THEN $9 ELSE equipped_nameplate END,
+			equipped_badge = CASE WHEN $10::boolean THEN $11 ELSE equipped_badge END,
 			updated_at = NOW()
 		WHERE user_id = $1
-		RETURNING user_id, points_balance,
-			COALESCE(equipped_background, ''),
-			COALESCE(equipped_avatar_frame, ''),
-			COALESCE(equipped_backdrop, '')
 	`
-	setBG, bg := ptrSQL(background)
-	setAF, af := ptrSQL(avatarFrame)
-	setBD, bd := ptrSQL(backdrop)
+	setBG, bg := ptrSQL(slots.Background)
+	setAF, af := ptrSQL(slots.AvatarFrame)
+	setBD, bd := ptrSQL(slots.Backdrop)
+	setNP, np := ptrSQL(slots.Nameplate)
+	setBadge, badge := ptrSQL(slots.Badge)
+	if err := r.exec(ctx, q, userID, setBG, bg, setAF, af, setBD, bd, setNP, np, setBadge, badge); err != nil {
+		return ports.Profile{}, mapWriteError(err)
+	}
+	// Answer with what others see: a lapsed subscription hides Ultimate items left in other slots.
+	const visible = `
+		SELECT p.user_id, p.points_balance,
+			COALESCE(ac.background, ''), COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''),
+			COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
+		FROM gamification_profiles p
+		INNER JOIN author_cosmetics ac ON ac.user_id = p.user_id
+		WHERE p.user_id = $1
+	`
 	var p ports.Profile
-	err := r.queryRow(ctx, q, userID, setBG, bg, setAF, af, setBD, bd).Scan(
+	err := r.queryRow(ctx, visible, userID).Scan(
 		&p.UserID, &p.PointsBalance, &p.EquippedBackground, &p.EquippedAvatarFrame, &p.EquippedBackdrop,
+		&p.EquippedNameplate, &p.EquippedBadge,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.Profile{}, contract.ErrNotFound
 	}
 	if err != nil {
-		return ports.Profile{}, mapWriteError(err)
+		return ports.Profile{}, fmt.Errorf("read equipped: %w", err)
 	}
 	return p, nil
 }
@@ -406,9 +424,11 @@ func (r *Repository) OwnsCode(ctx context.Context, userID uuid.UUID, code, kind 
 	const q = `
 		SELECT EXISTS (
 			SELECT 1
-			FROM shop_purchases p
-			INNER JOIN shop_items i ON i.id = p.item_id
-			WHERE p.user_id = $1 AND i.code = $2 AND i.kind = $3
+			FROM shop_items i
+			WHERE i.code = $2 AND i.kind = $3 AND (
+				EXISTS (SELECT 1 FROM shop_purchases p WHERE p.user_id = $1 AND p.item_id = i.id)
+				OR (i.ultimate_only AND EXISTS (SELECT 1 FROM ultimate_users u WHERE u.user_id = $1))
+			)
 		)
 	`
 	var ok bool

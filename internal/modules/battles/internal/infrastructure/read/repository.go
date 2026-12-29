@@ -29,6 +29,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 // the votes per option belong to one snapshot.
 const selectBattle = `
 	SELECT b.id, b.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''), b.question, b.votes_count::bigint,
+		COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 		b.moderation_hidden_at IS NOT NULL, b.created_at,
 		(SELECT v.option_id FROM battle_votes v WHERE v.battle_id = b.id AND v.user_id = $1),
 		(SELECT jsonb_agg(jsonb_build_object('id', o.id, 'title', o.title, 'imageUrl', o.image_url,
@@ -36,6 +37,7 @@ const selectBattle = `
 			FROM battle_options o WHERE o.battle_id = b.id)
 	FROM battles b
 	JOIN users u ON u.id = b.author_id
+	LEFT JOIN author_cosmetics ac ON ac.user_id = b.author_id
 	WHERE b.deleted_at IS NULL`
 
 func (r *Repository) Battle(ctx context.Context, id, viewerID uuid.UUID) (ports.BattleView, error) {
@@ -113,6 +115,7 @@ func scanBattle(viewerID uuid.UUID) pgx.RowToFunc[ports.BattleView] {
 		var v ports.BattleView
 		var raw []byte
 		if err := row.Scan(&v.ID, &v.Author.ID, &v.Author.Username, &v.Author.PhotoURL, &v.Question, &v.VotesCount,
+			&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge,
 			&v.Hidden, &v.CreatedAt, &v.ViewerOptionID, &raw); err != nil {
 			return v, err
 		}

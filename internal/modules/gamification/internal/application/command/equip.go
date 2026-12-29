@@ -17,6 +17,8 @@ type EquipInput struct {
 	Background  *string
 	AvatarFrame *string
 	Backdrop    *string
+	Nameplate   *string
+	Badge       *string
 }
 
 type EquipHandler struct {
@@ -35,22 +37,18 @@ func (h *EquipHandler) Handle(ctx context.Context, userID uuid.UUID, in EquipInp
 	if userID == uuid.Nil {
 		return ports.Profile{}, contract.ErrInvalid
 	}
-	bg, err := normalizeEquip(in.Background)
-	if err != nil {
-		return ports.Profile{}, err
-	}
-	af, err := normalizeEquip(in.AvatarFrame)
-	if err != nil {
-		return ports.Profile{}, err
-	}
-	bd, err := normalizeEquip(in.Backdrop)
-	if err != nil {
-		return ports.Profile{}, err
+	slots := ports.EquipSlots(in)
+	for _, slot := range []**string{&slots.Background, &slots.AvatarFrame, &slots.Backdrop, &slots.Nameplate, &slots.Badge} {
+		code, err := normalizeEquip(*slot)
+		if err != nil {
+			return ports.Profile{}, err
+		}
+		*slot = code
 	}
 	var out ports.Profile
-	err = h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
 		var e error
-		out, e = h.repo.Equip(txCtx, userID, bg, af, bd)
+		out, e = h.repo.Equip(txCtx, userID, slots)
 		return e
 	})
 	if err != nil {

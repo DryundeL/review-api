@@ -14,13 +14,16 @@ import (
 
 const commentSelect = `SELECT c.id,c.review_id,c.author_id,c.parent_id,c.body,c.created_at,c.edited_at,
     COALESCE(u.username,''), COALESCE(u.photo_url,''),
+    COALESCE(ac.avatar_frame,''), COALESCE(ac.nameplate,''), COALESCE(ac.badge,''),
     EXISTS(SELECT 1 FROM review_comments child WHERE child.review_id=c.review_id AND child.parent_id=c.id)
     FROM review_comments c JOIN users u ON u.id=c.author_id
+    LEFT JOIN author_cosmetics ac ON ac.user_id=c.author_id
     JOIN reviews r ON r.id=c.review_id AND r.status='published' `
 
 func scanComment(row pgx.Row) (ports.Comment, error) {
 	var c ports.Comment
-	err := row.Scan(&c.ID, &c.ReviewID, &c.AuthorID, &c.ParentID, &c.Body, &c.CreatedAt, &c.EditedAt, &c.Author.Username, &c.Author.PhotoURL, &c.HasReplies)
+	err := row.Scan(&c.ID, &c.ReviewID, &c.AuthorID, &c.ParentID, &c.Body, &c.CreatedAt, &c.EditedAt, &c.Author.Username, &c.Author.PhotoURL,
+		&c.Author.AvatarFrame, &c.Author.Nameplate, &c.Author.Badge, &c.HasReplies)
 	c.Author.ID = c.AuthorID
 	return c, err
 }

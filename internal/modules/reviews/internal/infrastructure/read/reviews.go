@@ -52,7 +52,7 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 					WHERE f.follower_id = $2 AND f.followee_id = r.author_id
 				)
 			) AS is_following,
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			` + mediaObjectSelectSQL + `, r.title, r.rating, r.status, r.body,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
@@ -61,7 +61,7 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 		FROM reviews r
 		` + catalogJoinSQL + `
 		INNER JOIN users u ON u.id = r.author_id
-		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id
 		WHERE r.id = $1
 	`
 	item, err := scanReview(r.pool.QueryRow(ctx, query, id, viewerID))
@@ -110,7 +110,7 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontrac
 	}
 	return r.list(ctx, `
 		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			`+mediaObjectSelectSQL+`, r.title, r.rating, r.status,
 			`+spoilersExistSQL+`, (FALSE) AS has_unpublished_changes,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
@@ -120,7 +120,7 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontrac
 		FROM reviews r
 		`+catalogJoinSQL+`
 		INNER JOIN users u ON u.id = r.author_id
-		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id
 		WHERE r.reviewable_type = $4 AND r.reviewable_id = $1 AND r.status = 'published'
 		ORDER BY `+order+`
 		LIMIT $3
@@ -198,7 +198,7 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 	}
 	return r.list(ctx, `
 		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			`+mediaObjectSelectSQL+`, `+content+`,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND NOT v.is_like) AS dislikes_count,
@@ -207,7 +207,7 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 		FROM reviews r
 		`+catalogJoinSQL+`
 		INNER JOIN users u ON u.id = r.author_id
-		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id
 		WHERE r.author_id = $1`+statusFilter+`
 		ORDER BY r.created_at DESC
 		LIMIT $3
@@ -247,7 +247,7 @@ func scanReview(row pgx.Row) (ports.Review, error) {
 	var poster *string
 	err := row.Scan(
 		&item.ID, &item.AuthorID, &item.Author.Username, &item.Author.PhotoURL, &item.Author.IsFollowing,
-		&item.Author.AvatarFrame, &item.Author.Backdrop,
+		&item.Author.AvatarFrame, &item.Author.Backdrop, &item.Author.Nameplate, &item.Author.Badge,
 		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Title, &item.Rating, &item.Status, &item.Body,
 		&item.LikesCount, &item.DislikesCount, &item.ViewsCount, &item.CommentsCount,
@@ -268,7 +268,7 @@ func scanListReview(row pgx.Row) (ports.Review, error) {
 	var poster *string
 	err := row.Scan(
 		&item.ID, &item.AuthorID, &item.Author.Username, &item.Author.PhotoURL,
-		&item.Author.AvatarFrame, &item.Author.Backdrop,
+		&item.Author.AvatarFrame, &item.Author.Backdrop, &item.Author.Nameplate, &item.Author.Badge,
 		&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 		&item.Title, &item.Rating, &item.Status,
 		&item.HasSpoilers, &item.HasUnpublishedChanges,

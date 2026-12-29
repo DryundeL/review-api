@@ -23,9 +23,11 @@ const openResultSQL = `
 const commentSelect = `
 	SELECT c.id, c.result_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited_at,
 		COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 		EXISTS (SELECT 1 FROM list_result_comments child WHERE child.result_id = c.result_id AND child.parent_id = c.id)
 	FROM list_result_comments c
 	JOIN users u ON u.id = c.author_id
+	LEFT JOIN author_cosmetics ac ON ac.user_id = c.author_id
 	WHERE EXISTS (` + openResultSQL + `)
 		AND c.result_id = $1`
 
@@ -51,7 +53,8 @@ func (r *Repository) ViewerVote(ctx context.Context, resultID, viewerID uuid.UUI
 func scanComment(row pgx.Row) (ports.Comment, error) {
 	var c ports.Comment
 	err := row.Scan(&c.ID, &c.ResultID, &c.AuthorID, &c.ParentID, &c.Body, &c.CreatedAt, &c.EditedAt,
-		&c.Author.Username, &c.Author.PhotoURL, &c.HasReplies)
+		&c.Author.Username, &c.Author.PhotoURL,
+		&c.Author.AvatarFrame, &c.Author.Nameplate, &c.Author.Badge, &c.HasReplies)
 	c.Author.ID = c.AuthorID
 	return c, err
 }

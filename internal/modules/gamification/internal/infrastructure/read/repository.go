@@ -24,7 +24,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 
 func (r *Repository) ListItems(ctx context.Context, activeOnly bool) ([]ports.ShopItem, error) {
 	q := `
-		SELECT id, code, url, kind, title, price, is_active, sort_order, reward_only
+		SELECT id, code, url, kind, title, price, is_active, sort_order, reward_only, ultimate_only
 		FROM shop_items
 	`
 	if activeOnly {
@@ -39,7 +39,7 @@ func (r *Repository) ListItems(ctx context.Context, activeOnly bool) ([]ports.Sh
 	out := make([]ports.ShopItem, 0)
 	for rows.Next() {
 		var item ports.ShopItem
-		if err := rows.Scan(&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly); err != nil {
+		if err := rows.Scan(&item.ID, &item.Code, &item.URL, &item.Kind, &item.Title, &item.Price, &item.IsActive, &item.SortOrder, &item.RewardOnly, &item.UltimateOnly); err != nil {
 			return nil, fmt.Errorf("scan shop item: %w", err)
 		}
 		out = append(out, item)
@@ -57,16 +57,17 @@ func (r *Repository) GetMe(ctx context.Context, userID uuid.UUID) (ports.Me, err
 		return ports.Me{}, fmt.Errorf("ensure profile: %w", err)
 	}
 	const q = `
-		SELECT user_id, points_balance,
-			COALESCE(equipped_background, ''),
-			COALESCE(equipped_avatar_frame, ''),
-			COALESCE(equipped_backdrop, '')
-		FROM gamification_profiles
-		WHERE user_id = $1
+		SELECT p.user_id, p.points_balance,
+			COALESCE(ac.background, ''), COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''),
+			COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
+		FROM gamification_profiles p
+		INNER JOIN author_cosmetics ac ON ac.user_id = p.user_id
+		WHERE p.user_id = $1
 	`
 	var me ports.Me
 	err := r.pool.QueryRow(ctx, q, userID).Scan(
 		&me.UserID, &me.PointsBalance, &me.EquippedBackground, &me.EquippedAvatarFrame, &me.EquippedBackdrop,
+		&me.EquippedNameplate, &me.EquippedBadge,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.Me{}, contract.ErrNotFound
@@ -165,16 +166,17 @@ func (r *Repository) ListProgress(ctx context.Context, userID uuid.UUID) ([]port
 
 func (r *Repository) GetCosmetics(ctx context.Context, userID uuid.UUID) (ports.Profile, error) {
 	const q = `
-		SELECT user_id, points_balance,
-			COALESCE(equipped_background, ''),
-			COALESCE(equipped_avatar_frame, ''),
-			COALESCE(equipped_backdrop, '')
-		FROM gamification_profiles
-		WHERE user_id = $1
+		SELECT p.user_id, p.points_balance,
+			COALESCE(ac.background, ''), COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''),
+			COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
+		FROM gamification_profiles p
+		INNER JOIN author_cosmetics ac ON ac.user_id = p.user_id
+		WHERE p.user_id = $1
 	`
 	var p ports.Profile
 	err := r.pool.QueryRow(ctx, q, userID).Scan(
 		&p.UserID, &p.PointsBalance, &p.EquippedBackground, &p.EquippedAvatarFrame, &p.EquippedBackdrop,
+		&p.EquippedNameplate, &p.EquippedBadge,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.Profile{UserID: userID}, nil

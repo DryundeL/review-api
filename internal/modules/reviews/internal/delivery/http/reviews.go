@@ -105,6 +105,8 @@ type authorJSON struct {
 	IsFollowing bool   `json:"isFollowing"`
 	AvatarFrame string `json:"avatarFrame,omitempty"`
 	Backdrop    string `json:"backdrop,omitempty"`
+	Nameplate   string `json:"nameplate,omitempty"`
+	Badge       string `json:"badge,omitempty"`
 }
 
 type mediaObjectJSON struct {
@@ -512,6 +514,8 @@ func authorResponse(a ports.AuthorRef) *authorJSON {
 		IsFollowing: a.IsFollowing,
 		AvatarFrame: gamificationcontract.CosmeticURL(a.AvatarFrame),
 		Backdrop:    gamificationcontract.CosmeticURL(a.Backdrop),
+		Nameplate:   gamificationcontract.CosmeticURL(a.Nameplate),
+		Badge:       gamificationcontract.CosmeticURL(a.Badge),
 	}
 }
 

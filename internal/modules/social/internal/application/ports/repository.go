@@ -20,6 +20,9 @@ type FollowUser struct {
 	UserID      uuid.UUID
 	Username    string
 	PhotoURL    string
+	AvatarFrame string
+	Nameplate   string
+	Badge       string
 	IsFollowing bool
 	CreatedAt   time.Time
 }

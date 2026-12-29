@@ -32,11 +32,13 @@ var (
 			SELECT t.id, t.title, COALESCE(t.type_code, 'mixed'), t.format, t.status, t.visibility,
 				t.moderation_hidden_at IS NOT NULL, t.first_published_at, t.updated_at,
 				t.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+				COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 				COALESCE((SELECT i.image_url FROM list_template_items i
 					WHERE i.template_id = t.id ORDER BY i.position LIMIT 1), ''),
 				'00000000-0000-0000-0000-000000000000'::uuid, '', NULL::bigint
 			FROM list_templates t
-			JOIN users u ON u.id = t.author_id`,
+			JOIN users u ON u.id = t.author_id
+			LEFT JOIN author_cosmetics ac ON ac.user_id = t.author_id`,
 		alias:     "t",
 		moderated: "t.moderation_hidden_at IS NOT NULL",
 		typeCol:   "t.type_code",
@@ -48,6 +50,7 @@ var (
 				(r.moderation_hidden_at IS NOT NULL OR t.moderation_hidden_at IS NOT NULL),
 				r.first_published_at, r.updated_at,
 				r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+				COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 				COALESCE((SELECT vi.image_url
 					FROM list_result_entries e
 					JOIN list_template_version_items vi ON vi.version_id = e.version_id AND vi.item_id = e.item_id
@@ -58,7 +61,8 @@ var (
 			FROM list_results r
 			JOIN list_template_versions v ON v.id = r.version_id
 			JOIN list_templates t ON t.id = r.template_id
-			JOIN users u ON u.id = r.author_id`,
+			JOIN users u ON u.id = r.author_id
+			LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id`,
 		alias:     "r",
 		moderated: "(r.moderation_hidden_at IS NOT NULL OR t.moderation_hidden_at IS NOT NULL)",
 		typeCol:   "v.type_code",
@@ -90,6 +94,7 @@ func (r *Repository) list(ctx context.Context, spec listSpec, q ports.ListQuery)
 		var c ports.ListCard
 		err := row.Scan(&c.ID, &c.Title, &c.TypeCode, &c.Format, &c.Status, &c.Visibility, &c.Moderated,
 			&c.FirstPublishedAt, &c.UpdatedAt, &c.Author.ID, &c.Author.Username, &c.Author.PhotoURL,
+			&c.Author.AvatarFrame, &c.Author.Nameplate, &c.Author.Badge,
 			&c.CoverURL, &c.TemplateID, &c.TemplateTitle, &c.CommentsCount)
 		return c, err
 	})

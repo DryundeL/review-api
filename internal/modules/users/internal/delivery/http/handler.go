@@ -229,6 +229,7 @@ type profileResponse struct {
 	Background       string `json:"background,omitempty"`
 	AvatarFrame      string `json:"avatarFrame,omitempty"`
 	Backdrop         string `json:"backdrop,omitempty"`
+	Badge            string `json:"badge,omitempty"`
 }
 
 type settingsResponse struct {
@@ -279,6 +280,7 @@ func (h *Handler) profileJSON(ctx context.Context, card query.Card, includePriva
 			out.Background = cos.Background
 			out.AvatarFrame = cos.AvatarFrame
 			out.Backdrop = cos.Backdrop
+			out.Badge = cos.Badge
 		}
 	}
 	return out

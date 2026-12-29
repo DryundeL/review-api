@@ -12,6 +12,7 @@ import (
 
 	"review-api/internal/http/httperr"
 	authcontract "review-api/internal/modules/auth/contract"
+	gamificationcontract "review-api/internal/modules/gamification/contract"
 	"review-api/internal/modules/social/contract"
 	"review-api/internal/modules/social/internal/application/command"
 	"review-api/internal/modules/social/internal/application/ports"
@@ -169,6 +170,9 @@ type followJSON struct {
 	UserID      string    `json:"userId"`
 	Username    string    `json:"username"`
 	PhotoURL    string    `json:"photoUrl,omitempty"`
+	AvatarFrame string    `json:"avatarFrame,omitempty"`
+	Nameplate   string    `json:"nameplate,omitempty"`
+	Badge       string    `json:"badge,omitempty"`
 	IsFollowing bool      `json:"isFollowing"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
@@ -184,6 +188,9 @@ func followItems(items []ports.FollowUser) []followJSON {
 			UserID:      item.UserID.String(),
 			Username:    item.Username,
 			PhotoURL:    item.PhotoURL,
+			AvatarFrame: gamificationcontract.CosmeticURL(item.AvatarFrame),
+			Nameplate:   gamificationcontract.CosmeticURL(item.Nameplate),
+			Badge:       gamificationcontract.CosmeticURL(item.Badge),
 			IsFollowing: item.IsFollowing,
 			CreatedAt:   item.CreatedAt,
 		})

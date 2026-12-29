@@ -10,6 +10,7 @@ import (
 	"review-api/internal/modules/battles/internal/application/ports"
 	"review-api/internal/modules/battles/internal/application/query"
 	catalogcontract "review-api/internal/modules/catalog/contract"
+	gamificationcontract "review-api/internal/modules/gamification/contract"
 )
 
 type createBody struct {
@@ -66,9 +67,12 @@ type reportBody struct {
 }
 
 type authorJSON struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	PhotoURL string `json:"photoUrl,omitempty"`
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	PhotoURL    string `json:"photoUrl,omitempty"`
+	AvatarFrame string `json:"avatarFrame,omitempty"`
+	Nameplate   string `json:"nameplate,omitempty"`
+	Badge       string `json:"badge,omitempty"`
 }
 
 type optionJSON struct {
@@ -124,7 +128,12 @@ func timeJSON(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 func battleResponse(v ports.BattleView) battleJSON {
 	out := battleJSON{
 		ID: v.ID.String(), Question: v.Question, VotesCount: v.VotesCount, CreatedAt: timeJSON(v.CreatedAt),
-		Author:  authorJSON{ID: v.Author.ID.String(), Username: v.Author.Username, PhotoURL: v.Author.PhotoURL},
+		Author: authorJSON{
+			ID: v.Author.ID.String(), Username: v.Author.Username, PhotoURL: v.Author.PhotoURL,
+			AvatarFrame: gamificationcontract.CosmeticURL(v.Author.AvatarFrame),
+			Nameplate:   gamificationcontract.CosmeticURL(v.Author.Nameplate),
+			Badge:       gamificationcontract.CosmeticURL(v.Author.Badge),
+		},
 		Options: make([]optionJSON, 0, len(v.Options)),
 	}
 	if v.ViewerOptionID != nil {

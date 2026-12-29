@@ -48,9 +48,11 @@ func (r *Repository) ListFollowing(ctx context.Context, subjectID, viewerID uuid
 					WHERE me.follower_id = $2 AND me.followee_id = u.id
 				)
 			) AS is_following,
-			f.created_at
+			f.created_at,
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM follows f
 		INNER JOIN users u ON u.id = f.followee_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = u.id
 		WHERE f.follower_id = $1
 		ORDER BY f.created_at DESC
 		LIMIT $3 OFFSET $4
@@ -69,9 +71,11 @@ func (r *Repository) ListFollowers(ctx context.Context, subjectID, viewerID uuid
 					WHERE me.follower_id = $2 AND me.followee_id = u.id
 				)
 			) AS is_following,
-			f.created_at
+			f.created_at,
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM follows f
 		INNER JOIN users u ON u.id = f.follower_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = u.id
 		WHERE f.followee_id = $1
 		ORDER BY f.created_at DESC
 		LIMIT $3 OFFSET $4
@@ -101,6 +105,7 @@ func (r *Repository) list(ctx context.Context, query string, subjectID, viewerID
 		var item ports.FollowUser
 		if err := rows.Scan(
 			&item.UserID, &item.Username, &item.PhotoURL, &item.IsFollowing, &item.CreatedAt,
+			&item.AvatarFrame, &item.Nameplate, &item.Badge,
 		); err != nil {
 			return nil, fmt.Errorf("scan follow: %w", err)
 		}
@@ -129,8 +134,10 @@ func (r *Repository) FollowStatus(ctx context.Context, subjectID, viewerID uuid.
 }
 
 func (r *Repository) ListRequests(ctx context.Context, ownerID uuid.UUID, limit, offset int) ([]ports.FollowUser, error) {
-	return r.list(ctx, `SELECT u.id,COALESCE(u.username,''),COALESCE(u.photo_url,''),FALSE,f.created_at
+	return r.list(ctx, `SELECT u.id,COALESCE(u.username,''),COALESCE(u.photo_url,''),FALSE,f.created_at,
+ COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
  FROM follow_requests f JOIN users u ON u.id=f.follower_id
+ LEFT JOIN author_cosmetics ac ON ac.user_id = u.id
  WHERE f.followee_id=$1 AND $2::uuid=$1
  ORDER BY f.created_at DESC,f.follower_id DESC LIMIT $3 OFFSET $4`, ownerID, ownerID, limit, offset)
 }

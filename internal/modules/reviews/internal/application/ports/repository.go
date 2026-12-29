@@ -46,6 +46,8 @@ type AuthorRef struct {
 	IsFollowing bool
 	AvatarFrame string
 	Backdrop    string
+	Nameplate   string
+	Badge       string
 }
 
 // Review is a read DTO for one review with counters.

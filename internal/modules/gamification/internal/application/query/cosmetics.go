@@ -29,5 +29,6 @@ func (h *CosmeticsHandler) Handle(ctx context.Context, userID uuid.UUID) (contra
 		Background:  contract.CosmeticURL(p.EquippedBackground),
 		AvatarFrame: contract.CosmeticURL(p.EquippedAvatarFrame),
 		Backdrop:    contract.CosmeticURL(p.EquippedBackdrop),
+		Badge:       contract.CosmeticURL(p.EquippedBadge),
 	}, nil
 }

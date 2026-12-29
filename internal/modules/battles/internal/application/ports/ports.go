@@ -65,9 +65,12 @@ type ReportReasons interface {
 }
 
 type Author struct {
-	ID       uuid.UUID
-	Username string
-	PhotoURL string
+	ID          uuid.UUID
+	Username    string
+	PhotoURL    string
+	AvatarFrame string
+	Nameplate   string
+	Badge       string
 }
 
 // OptionView carries VotesCount only when the viewer may see the results.

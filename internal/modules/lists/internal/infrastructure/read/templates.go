@@ -30,15 +30,18 @@ func (r *Repository) Template(ctx context.Context, id uuid.UUID) (ports.Template
 	const q = `
 		SELECT t.id, t.author_id, COALESCE(t.type_code, 'mixed'), t.format, t.title, t.description, t.status, t.visibility,
 			t.revision, t.first_published_at, t.moderation_hidden_at, t.created_at, t.updated_at,
-			COALESCE(u.username, ''), COALESCE(u.photo_url, '')
+			COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM list_templates t
 		JOIN users u ON u.id = t.author_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = t.author_id
 		WHERE t.id = $1 AND t.deleted_at IS NULL`
 	var v ports.TemplateView
 	t := &v.Template
 	err := r.pool.QueryRow(ctx, q, id).Scan(&t.ID, &t.AuthorID, &t.TypeCode, &t.Format, &t.Title, &t.Description,
 		&t.Status, &t.Visibility, &t.Revision, &t.FirstPublishedAt, &t.ModerationHiddenAt, &t.CreatedAt, &v.UpdatedAt,
-		&v.Author.Username, &v.Author.PhotoURL)
+		&v.Author.Username, &v.Author.PhotoURL,
+		&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.TemplateView{}, contract.ErrNotFound
 	}

@@ -11,6 +11,7 @@ import (
 
 	"review-api/internal/http/httperr"
 	authcontract "review-api/internal/modules/auth/contract"
+	gamificationcontract "review-api/internal/modules/gamification/contract"
 	"review-api/internal/modules/search/contract"
 	"review-api/internal/modules/search/internal/application/ports"
 	"review-api/internal/modules/search/internal/application/query"
@@ -46,6 +47,9 @@ type authorTrendJSON struct {
 	PhotoURL       string `json:"photoUrl,omitempty"`
 	FollowersCount int64  `json:"followersCount"`
 	IsFollowing    bool   `json:"isFollowing"`
+	AvatarFrame    string `json:"avatarFrame,omitempty"`
+	Nameplate      string `json:"nameplate,omitempty"`
+	Badge          string `json:"badge,omitempty"`
 }
 
 type typeTrendJSON struct {
@@ -61,6 +65,9 @@ type userHitJSON struct {
 	PhotoURL       string `json:"photoUrl,omitempty"`
 	FollowersCount int64  `json:"followersCount"`
 	IsFollowing    bool   `json:"isFollowing"`
+	AvatarFrame    string `json:"avatarFrame,omitempty"`
+	Nameplate      string `json:"nameplate,omitempty"`
+	Badge          string `json:"badge,omitempty"`
 }
 
 type mediaRefJSON struct {
@@ -78,6 +85,8 @@ type reviewHitJSON struct {
 	PhotoURL      string       `json:"photoUrl,omitempty"`
 	AvatarFrame   string       `json:"avatarFrame,omitempty"`
 	Backdrop      string       `json:"backdrop,omitempty"`
+	Nameplate     string       `json:"nameplate,omitempty"`
+	Badge         string       `json:"badge,omitempty"`
 	MediaObject   mediaRefJSON `json:"mediaObject"`
 	Rating        int16        `json:"rating"`
 	LikesCount    int64        `json:"likesCount"`
@@ -113,6 +122,9 @@ func (h *Handler) Trends(c echo.Context) error {
 			items = append(items, authorTrendJSON{
 				ID: a.ID.String(), Username: a.Username, FirstName: a.FirstName,
 				PhotoURL: a.PhotoURL, FollowersCount: a.FollowersCount, IsFollowing: a.IsFollowing,
+				AvatarFrame: gamificationcontract.CosmeticURL(a.AvatarFrame),
+				Nameplate:   gamificationcontract.CosmeticURL(a.Nameplate),
+				Badge:       gamificationcontract.CosmeticURL(a.Badge),
 			})
 		}
 		return c.JSON(http.StatusOK, map[string]any{"tab": result.Tab, "items": items})
@@ -154,6 +166,9 @@ func (h *Handler) Search(c echo.Context) error {
 		users = append(users, userHitJSON{
 			ID: u.ID.String(), Username: u.Username, FirstName: u.FirstName,
 			PhotoURL: u.PhotoURL, FollowersCount: u.FollowersCount, IsFollowing: u.IsFollowing,
+			AvatarFrame: gamificationcontract.CosmeticURL(u.AvatarFrame),
+			Nameplate:   gamificationcontract.CosmeticURL(u.Nameplate),
+			Badge:       gamificationcontract.CosmeticURL(u.Badge),
 		})
 	}
 	reviews := make([]reviewHitJSON, 0, len(result.Reviews))
@@ -161,6 +176,8 @@ func (h *Handler) Search(c echo.Context) error {
 		reviews = append(reviews, reviewHitJSON{
 			ID: r.ID.String(), Title: r.Title, AuthorID: r.AuthorID.String(), Username: r.Username,
 			PhotoURL: r.PhotoURL, AvatarFrame: r.AvatarFrame, Backdrop: r.Backdrop,
+			Nameplate:   gamificationcontract.CosmeticURL(r.Nameplate),
+			Badge:       gamificationcontract.CosmeticURL(r.Badge),
 			MediaObject: mediaRefToJSON(locale, r.MediaObject),
 			Rating:      r.Rating, LikesCount: r.LikesCount, ViewsCount: r.ViewsCount,
 			CommentsCount: r.CommentsCount,

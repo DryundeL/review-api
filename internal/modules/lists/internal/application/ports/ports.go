@@ -54,9 +54,12 @@ type Publisher interface {
 
 // AuthorRef is the public part of a user shown next to a template or result.
 type AuthorRef struct {
-	ID       uuid.UUID
-	Username string
-	PhotoURL string
+	ID          uuid.UUID
+	Username    string
+	PhotoURL    string
+	AvatarFrame string
+	Nameplate   string
+	Badge       string
 }
 
 // TemplateView is a template with its author for the read side.

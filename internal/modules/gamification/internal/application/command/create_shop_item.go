@@ -61,6 +61,10 @@ func NormalizeKind(kind string) string {
 		return domain.KindAvatarFrame
 	case "backdrop":
 		return domain.KindBackdrop
+	case "nameplate":
+		return domain.KindNameplate
+	case "badge":
+		return domain.KindBadge
 	default:
 		return strings.TrimSpace(kind)
 	}

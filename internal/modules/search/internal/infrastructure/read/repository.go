@@ -60,11 +60,15 @@ func (r *Repository) TopAuthors(ctx context.Context, viewerID uuid.UUID, limit i
 	if r == nil || r.pool == nil || limit <= 0 {
 		return nil, contract.ErrInvalid
 	}
+	// Cosmetics are joined to the top rows only, not to every user being counted.
 	const q = `
+		SELECT t.id, t.username, t.first_name, t.photo_url, t.followers_count, t.is_following,
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
+		FROM (
 		SELECT u.id,
-			COALESCE(u.username, ''),
+			COALESCE(u.username, '') AS username,
 			u.first_name,
-			COALESCE(u.photo_url, ''),
+			COALESCE(u.photo_url, '') AS photo_url,
 			COUNT(f.follower_id)::bigint AS followers_count,
 			(
 				$1::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
@@ -78,6 +82,9 @@ func (r *Repository) TopAuthors(ctx context.Context, viewerID uuid.UUID, limit i
 		GROUP BY u.id
 		ORDER BY followers_count DESC, COALESCE(u.username, '') ASC, u.id ASC
 		LIMIT $2
+		) t
+		LEFT JOIN author_cosmetics ac ON ac.user_id = t.id
+		ORDER BY t.followers_count DESC, t.username ASC, t.id ASC
 	`
 	rows, err := r.pool.Query(ctx, q, viewerID, limit)
 	if err != nil {
@@ -90,6 +97,7 @@ func (r *Repository) TopAuthors(ctx context.Context, viewerID uuid.UUID, limit i
 		var item ports.AuthorTrend
 		if err := rows.Scan(
 			&item.ID, &item.Username, &item.FirstName, &item.PhotoURL, &item.FollowersCount, &item.IsFollowing,
+			&item.AvatarFrame, &item.Nameplate, &item.Badge,
 		); err != nil {
 			return nil, fmt.Errorf("scan top author: %w", err)
 		}
@@ -144,8 +152,10 @@ func (r *Repository) SearchUsers(ctx context.Context, q string, viewerID uuid.UU
 					SELECT 1 FROM follows me
 					WHERE me.follower_id = $3 AND me.followee_id = u.id
 				)
-			)
+			),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM users u
+		LEFT JOIN author_cosmetics ac ON ac.user_id = u.id
 		WHERE u.username ILIKE '%' || $2 || '%' ESCAPE '\'
 		ORDER BY
 			CASE WHEN lower(u.username) = lower($1) THEN 0 ELSE 1 END,
@@ -163,6 +173,7 @@ func (r *Repository) SearchUsers(ctx context.Context, q string, viewerID uuid.UU
 		var item ports.UserHit
 		if err := rows.Scan(
 			&item.ID, &item.Username, &item.FirstName, &item.PhotoURL, &item.FollowersCount, &item.IsFollowing,
+			&item.AvatarFrame, &item.Nameplate, &item.Badge,
 		); err != nil {
 			return nil, fmt.Errorf("scan user hit: %w", err)
 		}
@@ -178,13 +189,13 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 	like := escapeLike(q)
 	const sql = `
 		SELECT r.id, r.title, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			mo.id, mo.title, COALESCE(mo.original_title, ''), mo.type, mo.poster_url,
 			r.rating, r.likes_count, r.views_count, r.comments_count::bigint
 		FROM reviews r
 		INNER JOIN users u ON u.id = r.author_id
 		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
-		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id
 		WHERE r.status = 'published'
 			AND r.title ILIKE '%' || $1 || '%' ESCAPE '\'
 		ORDER BY r.likes_count DESC, r.created_at DESC
@@ -202,7 +213,7 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 		var poster *string
 		if err := rows.Scan(
 			&item.ID, &item.Title, &item.AuthorID, &item.Username, &item.PhotoURL,
-			&item.AvatarFrame, &item.Backdrop,
+			&item.AvatarFrame, &item.Backdrop, &item.Nameplate, &item.Badge,
 			&item.MediaObject.ID, &item.MediaObject.Title, &item.MediaObject.OriginalTitle, &item.MediaObject.Type, &poster,
 			&item.Rating, &item.LikesCount, &item.ViewsCount, &item.CommentsCount,
 		); err != nil {

@@ -20,6 +20,8 @@ type ShopItem struct {
 	SortOrder int
 	// RewardOnly items have no price; they are granted for unlocking every achievement.
 	RewardOnly bool
+	// UltimateOnly items have no price; a subscription gives them while it lasts.
+	UltimateOnly bool
 }
 
 type Profile struct {
@@ -28,6 +30,13 @@ type Profile struct {
 	EquippedBackground  string
 	EquippedAvatarFrame string
 	EquippedBackdrop    string
+	EquippedNameplate   string
+	EquippedBadge       string
+}
+
+// EquipSlots are the codes to put on: nil keeps a slot, an empty string clears it.
+type EquipSlots struct {
+	Background, AvatarFrame, Backdrop, Nameplate, Badge *string
 }
 
 type Me struct {
@@ -57,9 +66,9 @@ type WalletWriter interface {
 	// CountGrantsSince counts grants with this reason. It locks the wallet until the transaction
 	// ends, so parallel grants cannot exceed a limit checked with it.
 	CountGrantsSince(ctx context.Context, userID uuid.UUID, reason string, since time.Time) (int, error)
-	// Purchase refuses reward items with contract.ErrNotFound: they are only granted.
+	// Purchase refuses reward and Ultimate items with contract.ErrNotFound: they are not sold.
 	Purchase(ctx context.Context, userID, itemID uuid.UUID) error
-	Equip(ctx context.Context, userID uuid.UUID, background, avatarFrame, backdrop *string) (Profile, error)
+	Equip(ctx context.Context, userID uuid.UUID, slots EquipSlots) (Profile, error)
 }
 
 type WalletReader interface {

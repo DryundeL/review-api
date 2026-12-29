@@ -47,7 +47,9 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 		SELECT r.id, r.author_id, r.template_id, r.version_id, v.format, r.title, r.description, r.status,
 			r.visibility, r.revision, r.first_published_at, r.moderation_hidden_at, r.created_at, r.updated_at,
 			COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			COALESCE(v.type_code, 'mixed'), v.title, v.author_id, COALESCE(tu.username, ''), COALESCE(tu.photo_url, ''),
+			COALESCE(tc.avatar_frame, ''), COALESCE(tc.nameplate, ''), COALESCE(tc.badge, ''),
 			t.moderation_hidden_at IS NOT NULL,
 			t.status = 'published' AND t.visibility = 'public' AND t.deleted_at IS NULL AND t.moderation_hidden_at IS NULL,
 			r.likes_count, r.dislikes_count, r.views_count,
@@ -57,13 +59,17 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 		JOIN list_templates t ON t.id = r.template_id
 		JOIN users u ON u.id = r.author_id
 		JOIN users tu ON tu.id = v.author_id
+		LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id
+		LEFT JOIN author_cosmetics tc ON tc.user_id = v.author_id
 		WHERE r.id = $1 AND r.deleted_at IS NULL`
 	var v ports.ResultView
 	res, snap := &v.Result, &v.Snapshot
 	err := r.pool.QueryRow(ctx, q, id).Scan(&res.ID, &res.AuthorID, &res.TemplateID, &res.VersionID, &res.Format,
 		&res.Title, &res.Description, &res.Status, &res.Visibility, &res.Revision, &res.FirstPublishedAt,
 		&res.ModerationHiddenAt, &res.CreatedAt, &v.UpdatedAt, &v.Author.Username, &v.Author.PhotoURL,
+		&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge,
 		&v.TypeCode, &snap.Title, &v.TemplateAuthor.ID, &v.TemplateAuthor.Username, &v.TemplateAuthor.PhotoURL,
+		&v.TemplateAuthor.AvatarFrame, &v.TemplateAuthor.Nameplate, &v.TemplateAuthor.Badge,
 		&v.TemplateModerated, &v.TemplatePublic, &v.LikesCount, &v.DislikesCount, &v.ViewsCount, &v.CommentsCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ResultView{}, contract.ErrNotFound

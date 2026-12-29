@@ -30,6 +30,9 @@ type AuthorTrend struct {
 	PhotoURL       string
 	FollowersCount int64
 	IsFollowing    bool
+	AvatarFrame    string
+	Nameplate      string
+	Badge          string
 }
 
 // TypeTrend is a review type ranked by published review count.
@@ -48,6 +51,9 @@ type UserHit struct {
 	PhotoURL       string
 	FollowersCount int64
 	IsFollowing    bool
+	AvatarFrame    string
+	Nameplate      string
+	Badge          string
 }
 
 // ReviewHit is a published review title match.
@@ -59,6 +65,8 @@ type ReviewHit struct {
 	PhotoURL      string
 	AvatarFrame   string
 	Backdrop      string
+	Nameplate     string
+	Badge         string
 	MediaObject   MediaRef
 	Rating        int16
 	LikesCount    int64

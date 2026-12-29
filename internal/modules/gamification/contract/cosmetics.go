@@ -8,6 +8,7 @@ type Cosmetics struct {
 	Background  string
 	AvatarFrame string
 	Backdrop    string
+	Badge       string
 }
 
 var cosmeticCodeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)

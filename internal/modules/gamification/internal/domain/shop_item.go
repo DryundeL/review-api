@@ -13,6 +13,8 @@ const (
 	KindBackground  = "background"
 	KindAvatarFrame = "avatar_frame"
 	KindBackdrop    = "backdrop"
+	KindNameplate   = "nameplate"
+	KindBadge       = "badge"
 )
 
 var codeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -63,7 +65,7 @@ func ValidCode(code string) bool {
 
 func ValidKind(kind string) bool {
 	switch kind {
-	case KindBackground, KindAvatarFrame, KindBackdrop:
+	case KindBackground, KindAvatarFrame, KindBackdrop, KindNameplate, KindBadge:
 		return true
 	default:
 		return false
@@ -78,6 +80,10 @@ func KindForEquipField(field string) string {
 		return KindAvatarFrame
 	case "backdrop":
 		return KindBackdrop
+	case "nameplate":
+		return KindNameplate
+	case "badge":
+		return KindBadge
 	default:
 		return ""
 	}

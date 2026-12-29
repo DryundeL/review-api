@@ -64,7 +64,8 @@ func (f *fakeWallet) Purchase(_ context.Context, _ uuid.UUID, itemID uuid.UUID) 
 	return nil
 }
 
-func (f *fakeWallet) Equip(_ context.Context, userID uuid.UUID, background, avatarFrame, backdrop *string) (ports.Profile, error) {
+func (f *fakeWallet) Equip(_ context.Context, userID uuid.UUID, slots ports.EquipSlots) (ports.Profile, error) {
+	background, avatarFrame, backdrop := slots.Background, slots.AvatarFrame, slots.Backdrop
 	p := ports.Profile{UserID: userID, PointsBalance: f.balance}
 	apply := func(code *string, kind string) (string, error) {
 		if code == nil {

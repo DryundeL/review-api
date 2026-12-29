@@ -45,7 +45,7 @@ var (
 		selectSQL: `
 		SELECT 'review'::text AS kind, r.id AS item_id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			` + isFollowingSQL("r.author_id") + `,
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			mo.id, mo.title, mo.original_title, mo.type::text, mo.poster_url,
 			r.title, r.rating, ` + spoilersExistSQL + `,
 			r.likes_count::bigint,
@@ -59,7 +59,7 @@ var (
 		FROM reviews r
 		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
 		INNER JOIN users u ON u.id = r.author_id
-		LEFT JOIN gamification_profiles gp ON gp.user_id = r.author_id`,
+		LEFT JOIN author_cosmetics ac ON ac.user_id = r.author_id`,
 		where:   `r.status = 'published'`,
 		author:  "r.author_id",
 		typeCol: "r.reviewable_type",
@@ -74,7 +74,7 @@ var (
 		selectSQL: `
 		SELECT 'list'::text AS kind, lr.id AS item_id, lr.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			` + isFollowingSQL("lr.author_id") + `,
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,
 			lr.title, NULL::smallint, false,
 			lr.likes_count::bigint, lr.dislikes_count::bigint, lr.views_count::bigint, lr.comments_count::bigint,
@@ -94,7 +94,7 @@ var (
 		INNER JOIN list_template_versions lv ON lv.id = lr.version_id
 		INNER JOIN list_templates lt ON lt.id = lr.template_id
 		INNER JOIN users u ON u.id = lr.author_id
-		LEFT JOIN gamification_profiles gp ON gp.user_id = lr.author_id`,
+		LEFT JOIN author_cosmetics ac ON ac.user_id = lr.author_id`,
 		// Same rule as the "Топы пользователей" tab; matches the list_results_*_idx predicates.
 		where: `lr.status = 'published' AND lr.visibility = 'public' AND lr.deleted_at IS NULL
 			AND lr.moderation_hidden_at IS NULL AND lt.moderation_hidden_at IS NULL`,
@@ -111,7 +111,7 @@ var (
 		selectSQL: `
 		SELECT 'battle'::text AS kind, b.id AS item_id, b.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
 			` + isFollowingSQL("b.author_id") + `,
-			COALESCE(gp.equipped_avatar_frame, ''), COALESCE(gp.equipped_backdrop, ''),
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,
 			b.question, NULL::smallint, false,
 			0::bigint, 0::bigint, 0::bigint, 0::bigint,
@@ -129,7 +129,7 @@ var (
 		FROM battles b
 		INNER JOIN users u ON u.id = b.author_id
 		LEFT JOIN battle_votes bv ON bv.battle_id = b.id AND bv.user_id = {viewer}
-		LEFT JOIN gamification_profiles gp ON gp.user_id = b.author_id`,
+		LEFT JOIN author_cosmetics ac ON ac.user_id = b.author_id`,
 		// Matches the battles_public_idx and battles_votes_idx predicates.
 		where:  `b.deleted_at IS NULL AND b.moderation_hidden_at IS NULL`,
 		author: "b.author_id",
@@ -281,7 +281,7 @@ func scanItem(row interface {
 	)
 	err := row.Scan(
 		&item.Kind, &item.ID, &item.AuthorID, &item.Author.Username, &item.Author.PhotoURL, &item.Author.IsFollowing,
-		&item.Author.AvatarFrame, &item.Author.Backdrop,
+		&item.Author.AvatarFrame, &item.Author.Backdrop, &item.Author.Nameplate, &item.Author.Badge,
 		&moID, &moTitle, &moOriginal, &moType, &poster,
 		&item.Title, &rating,
 		&item.HasSpoilers,

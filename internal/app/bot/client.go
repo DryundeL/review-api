@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"review-api/internal/modules/billing/contract"
 )
 
 const (
@@ -177,6 +179,92 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, mar
 		payload["reply_markup"] = markup
 	}
 	return c.post(ctx, "sendMessage", payload, nil)
+}
+
+type starsPrice struct {
+	Label  string `json:"label"`
+	Amount int    `json:"amount"`
+}
+
+func (c *Client) CreateInvoiceLink(ctx context.Context, invoice contract.StarsInvoice) (string, error) {
+	var link string
+	err := c.post(ctx, "createInvoiceLink", map[string]any{
+		"title":       invoice.Title,
+		"description": invoice.Description,
+		"payload":     invoice.Payload,
+		// Stars need an empty token and exactly one price.
+		"provider_token":      "",
+		"currency":            contract.CurrencyStars,
+		"prices":              []starsPrice{{Label: invoice.Title, Amount: invoice.Price}},
+		"subscription_period": int64(invoice.Period / time.Second),
+	}, &link)
+	return link, err
+}
+
+// RefundStars returns contract.ErrAlreadyRefunded when the charge was refunded before.
+func (c *Client) RefundStars(ctx context.Context, telegramID int64, chargeID string) error {
+	err := c.post(ctx, "refundStarPayment", map[string]any{
+		"user_id":                    telegramID,
+		"telegram_payment_charge_id": chargeID,
+	}, nil)
+	var api *APIError
+	if errors.As(err, &api) && strings.Contains(api.Description, "CHARGE_ALREADY_REFUNDED") {
+		return contract.ErrAlreadyRefunded
+	}
+	return err
+}
+
+func (c *Client) CancelStarsRenewal(ctx context.Context, telegramID int64, chargeID string) error {
+	return c.post(ctx, "editUserStarSubscription", map[string]any{
+		"user_id":                    telegramID,
+		"telegram_payment_charge_id": chargeID,
+		"is_canceled":                true,
+	}, nil)
+}
+
+type starTransaction struct {
+	ID       string           `json:"id"`
+	Amount   int              `json:"amount"`
+	Date     int64            `json:"date"`
+	Source   *transactionPeer `json:"source"`
+	Receiver *transactionPeer `json:"receiver"`
+}
+
+type transactionPeer struct {
+	Type            string `json:"type"`
+	TransactionType string `json:"transaction_type"`
+	User            *User  `json:"user"`
+	InvoicePayload  string `json:"invoice_payload"`
+}
+
+// StarTransactions returns invoice payments and refunds from one page of the bot's history,
+// oldest first. Other transactions are left out, so the result may be shorter than the page.
+func (c *Client) StarTransactions(ctx context.Context, offset, limit int) ([]contract.StarTransaction, error) {
+	var page struct {
+		Transactions []starTransaction `json:"transactions"`
+	}
+	if err := c.post(ctx, "getStarTransactions", map[string]any{"offset": offset, "limit": limit}, &page); err != nil {
+		return nil, err
+	}
+	out := make([]contract.StarTransaction, 0, len(page.Transactions))
+	for _, t := range page.Transactions {
+		peer, refund := t.Source, false
+		if t.Receiver != nil {
+			peer, refund = t.Receiver, true
+		}
+		if peer == nil || peer.Type != "user" || peer.User == nil ||
+			(!refund && peer.TransactionType != "invoice_payment") {
+			continue
+		}
+		out = append(out, contract.StarTransaction{
+			StarsPayment: contract.StarsPayment{
+				ChargeID: t.ID, Currency: contract.CurrencyStars, Payload: peer.InvoicePayload,
+				TelegramID: peer.User.ID, Amount: t.Amount, PaidAt: time.Unix(t.Date, 0),
+			},
+			Refund: refund,
+		})
+	}
+	return out, nil
 }
 
 func (c *Client) post(ctx context.Context, method string, payload any, result any) error {

@@ -7,9 +7,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"review-api/internal/app/bot"
 	"review-api/internal/modules/auth"
 	authcontract "review-api/internal/modules/auth/contract"
 	"review-api/internal/modules/battles"
+	"review-api/internal/modules/billing"
 	"review-api/internal/modules/browse"
 	"review-api/internal/modules/catalog"
 	catalogcontract "review-api/internal/modules/catalog/contract"
@@ -47,6 +49,7 @@ type Modules struct {
 	Lists         *lists.Module
 	Library       *library.Module
 	Battles       *battles.Module
+	Billing       *billing.Module
 }
 
 func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modules {
@@ -75,6 +78,13 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 	})
 	usersMod.SetAuth(authMod.Middlewares.Bearer)
 	admin := httpserver.AdminToken(cfg.App.AdminToken)
+	billingMod := billing.New(billing.Dependencies{
+		Pool:            pool,
+		Stars:           bot.NewClient(cfg.App.TelegramBotToken),
+		Redis:           rdb,
+		Auth:            authMod.Middlewares.Bearer,
+		SupportUsername: cfg.App.SupportUsername,
+	})
 	reviewsMod := reviews.New(reviews.Dependencies{
 		Pool:                pool,
 		Redis:               rdb,
@@ -154,7 +164,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Browse:        browse.New(browse.Dependencies{Pool: pool}),
 		Sitemap:       sitemap.New(sitemap.Dependencies{Pool: pool}),
 		Notifications: notificationsMod, Gamification: gamificationMod,
-		Media: mediaMod, Lists: listsMod,
+		Media: mediaMod, Lists: listsMod, Billing: billingMod,
 		Library: library.New(library.Dependencies{
 			Pool:    pool,
 			Auth:    authMod.Middlewares.Bearer,

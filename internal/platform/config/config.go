@@ -58,6 +58,7 @@ type AppConfig struct {
 	Version             string
 	TelegramBotToken    string
 	TelegramBotUsername string
+	SupportUsername     string
 	JWTSecret           string
 	MiniAppURL          string
 	MiniAppName         string
@@ -180,6 +181,7 @@ func Load() (*Config, error) {
 			Version:             getEnv("APP_VERSION", "dev"),
 			TelegramBotToken:    os.Getenv("TELEGRAM_BOT_TOKEN"),
 			TelegramBotUsername: os.Getenv("TELEGRAM_BOT_USERNAME"),
+			SupportUsername:     os.Getenv("SUPPORT_USERNAME"),
 			JWTSecret:           os.Getenv("JWT_SECRET"),
 			MiniAppURL:          os.Getenv("MINI_APP_URL"),
 			MiniAppName:         getEnv("MINI_APP_NAME", "Review Hub"),
@@ -231,6 +233,9 @@ func (c *Config) Validate() error {
 	}
 	if !validBotUsername(c.App.TelegramBotUsername) {
 		return fmt.Errorf("TELEGRAM_BOT_USERNAME is invalid")
+	}
+	if !validBotUsername(c.App.SupportUsername) {
+		return fmt.Errorf("SUPPORT_USERNAME must be a Telegram username without @")
 	}
 	if len(c.App.JWTSecret) < 32 || c.App.JWTSecret == c.App.TelegramBotToken {
 		return fmt.Errorf("JWT_SECRET must be at least 32 characters and differ from TELEGRAM_BOT_TOKEN")

@@ -65,6 +65,7 @@ func TestValidateRequiresSecrets(t *testing.T) {
 		t.Fatal("expected admin token error")
 	}
 	cfg.App.AdminToken = strings.Repeat("a", 32)
+	cfg.App.SupportUsername = "review_support"
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +84,7 @@ func TestValidateReportHideThreshold(t *testing.T) {
 			Env:                 "development",
 			TelegramBotToken:    "tok",
 			TelegramBotUsername: "review_bot",
+			SupportUsername:     "review_support",
 			JWTSecret:           strings.Repeat("s", 32),
 			AdminToken:          strings.Repeat("a", 32),
 			RateLimitPerMin:     60,
@@ -105,6 +107,31 @@ func TestValidateReportHideThreshold(t *testing.T) {
 	}
 }
 
+func TestValidateSupportUsername(t *testing.T) {
+	t.Parallel()
+	cfg := &Config{
+		Database: DatabaseConfig{Host: "h", Port: "5432", DBName: "d", Password: "p"},
+		Redis:    RedisConfig{Host: "h", Port: "6379"},
+		App: AppConfig{
+			Env: "development", TelegramBotToken: "tok", TelegramBotUsername: "review_bot",
+			JWTSecret: strings.Repeat("s", 32), AdminToken: strings.Repeat("a", 32),
+			RateLimitPerMin: 60, WorkerBatch: 50, ReportHideThreshold: 10,
+			MediaStorageDir: "storage", MediaPublicPrefix: "/storage", MediaUploadsPerHour: 120,
+			ListsTemplateQuota: 50, ListsResultQuota: 200, ListsReportsPerHour: 20,
+		},
+	}
+	for _, name := range []string{"", "@review_support", "abc", "https://t.me/x"} {
+		cfg.App.SupportUsername = name
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "SUPPORT_USERNAME") {
+			t.Errorf("%q: err = %v", name, err)
+		}
+	}
+	cfg.App.SupportUsername = "review_support"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateMedia(t *testing.T) {
 	t.Parallel()
 	valid := func() *Config {
@@ -113,7 +140,8 @@ func TestValidateMedia(t *testing.T) {
 			Redis:    RedisConfig{Host: "h", Port: "6379"},
 			App: AppConfig{
 				Env: "development", TelegramBotToken: "tok", TelegramBotUsername: "review_bot",
-				JWTSecret: strings.Repeat("s", 32), AdminToken: strings.Repeat("a", 32),
+				SupportUsername: "review_support",
+				JWTSecret:       strings.Repeat("s", 32), AdminToken: strings.Repeat("a", 32),
 				RateLimitPerMin: 60, WorkerBatch: 50, ReportHideThreshold: 10,
 				MediaStorageDir: "storage", MediaPublicPrefix: "/storage", MediaUploadsPerHour: 120,
 				ListsTemplateQuota: 50, ListsResultQuota: 200, ListsReportsPerHour: 20,

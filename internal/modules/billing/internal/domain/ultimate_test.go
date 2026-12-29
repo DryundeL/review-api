@@ -1,0 +1,54 @@
+package domain
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestParsePayload(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	if got, ok := ParsePayload(NewPayload(id)); !ok || got != id {
+		t.Fatalf("own payload = %v, %v", got, ok)
+	}
+	for _, payload := range []string{
+		"", "ultimate", "ultimate:", id.String(), "other:" + id.String(),
+		"ultimate:" + strings.ReplaceAll(id.String(), "-", ""),
+		"ultimate:{" + id.String() + "}", "ultimate:urn:uuid:" + id.String(),
+		"ultimate:" + id.String() + " ", "Ultimate:" + id.String(),
+		"ultimate:" + uuid.Nil.String(),
+	} {
+		if _, ok := ParsePayload(payload); ok {
+			t.Errorf("accepted %q", payload)
+		}
+	}
+}
+
+func TestPurchaseRules(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		left          time.Duration
+		stars, prepay bool
+	}{
+		"a minute left":           {time.Minute, false, true},
+		"just ended":              {0, true, true},
+		"extra day":               {-23 * time.Hour, true, true},
+		"three days left":         {3 * 24 * time.Hour, false, true},
+		"three days and a minute": {3*24*time.Hour + time.Minute, false, false},
+	} {
+		until := now.Add(tc.left)
+		if got := CanBuyStars(&until, now); got != tc.stars {
+			t.Errorf("%s: CanBuyStars = %v", name, got)
+		}
+		if got := CanPrepay(&until, now); got != tc.prepay {
+			t.Errorf("%s: CanPrepay = %v", name, got)
+		}
+	}
+	if !CanBuyStars(nil, now) || !CanPrepay(nil, now) {
+		t.Error("a user without a subscription must be able to buy")
+	}
+}

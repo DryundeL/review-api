@@ -20,7 +20,7 @@ Push в `main` автоматически запускает проверки, �
 ## Запуск
 
 ```
-cp .env.example .env   # DB_*, REDIS_*, TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, JWT_SECRET
+cp .env.example .env   # DB_*, REDIS_*, TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, SUPPORT_USERNAME, JWT_SECRET
 go run ./cmd/migrator -command=up
 go run ./cmd/api
 go run ./cmd/worker

@@ -88,6 +88,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		Lists:         modules.Lists,
 		Battles:       modules.Battles,
 		Library:       modules.Library,
+		Billing:       modules.Billing,
 	}, routes.APIOptions{
 		Redis:           rdb,
 		RateLimitPerMin: cfg.App.RateLimitPerMin,

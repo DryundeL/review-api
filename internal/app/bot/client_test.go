@@ -164,21 +164,27 @@ func TestStarTransactions(t *testing.T) {
 		{"id":"f1","amount":10,"date":1798545600,"source":{"type":"fragment"}},
 		{"id":"c1","amount":50,"date":1798545700,"receiver":{"type":"user","transaction_type":"invoice_payment",
 			"user":{"id":42},"invoice_payload":"ultimate:1"}},
+		{"id":"c2","amount":50,"date":1798545700,"source":{"type":"user","transaction_type":"invoice_payment",
+			"user":{"id":42},"invoice_payload":"ultimate:1"}},
 		{"id":"w1","amount":100,"date":1798545800,"receiver":{"type":"fragment"}}
 	]}}`)
-	got, err := client.StarTransactions(context.Background(), 100, 100)
+	got, read, err := client.StarTransactions(context.Background(), 100, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
 	payment := contract.StarsPayment{
 		ChargeID: "c1", Currency: "XTR", Payload: "ultimate:1", TelegramID: 42, Amount: 50,
-		PaidAt: time.Unix(1798545600, 0),
+		PaidAt: time.Unix(1798545600, 0), ExpiresAt: time.Unix(1798545600+2592000, 0),
 	}
 	refund := payment
-	refund.PaidAt = time.Unix(1798545700, 0)
-	want := []contract.StarTransaction{{StarsPayment: payment}, {StarsPayment: refund, Refund: true}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("transactions = %+v", got)
+	refund.PaidAt, refund.ExpiresAt = time.Unix(1798545700, 0), time.Time{}
+	noPeriod := refund
+	noPeriod.ChargeID = "c2"
+	want := []contract.StarTransaction{
+		{StarsPayment: payment}, {StarsPayment: refund, Refund: true}, {StarsPayment: noPeriod},
+	}
+	if !reflect.DeepEqual(got, want) || read != 6 {
+		t.Fatalf("transactions = %+v, read = %d", got, read)
 	}
 	if *method != "getStarTransactions" || !reflect.DeepEqual(*body, map[string]any{"offset": 100.0, "limit": 100.0}) {
 		t.Fatalf("%s %v", *method, *body)

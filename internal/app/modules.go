@@ -82,6 +82,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Pool:              pool,
 		Stars:             bot.NewClient(cfg.App.TelegramBotToken),
 		Redis:             rdb,
+		Admin:             admin,
 		Auth:              authMod.Middlewares.Bearer,
 		SupportUsername:   cfg.App.SupportUsername,
 		YooKassaShopID:    cfg.App.YooKassaShopID,

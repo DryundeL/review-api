@@ -28,9 +28,25 @@ import (
 type fakePayments struct {
 	ports.Payments
 	access   ports.Access
+	stored   []domain.Payment
 	inserted []domain.Payment
 	storeErr error
 }
+
+func (f *fakePayments) Find(_ context.Context, provider, id string) (domain.Payment, error) {
+	for _, p := range f.stored {
+		if p.Provider == provider && p.ID == id {
+			return p, nil
+		}
+	}
+	return domain.Payment{}, contract.ErrNotFound
+}
+
+func (f *fakePayments) FirstCharge(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return "c0", nil
+}
+
+func (f *fakePayments) MarkRefunded(context.Context, string, string, time.Time) error { return nil }
 
 func (f *fakePayments) LockUser(context.Context, uuid.UUID) error { return f.storeErr }
 
@@ -65,9 +81,20 @@ func (f *fakeStars) CreateInvoiceLink(_ context.Context, in contract.StarsInvoic
 	return f.link, f.err
 }
 
+func (f *fakeStars) CancelStarsRenewal(context.Context, int64, string) error {
+	f.calls++
+	return f.err
+}
+
+func (f *fakeStars) RefundStars(context.Context, int64, string) error {
+	f.calls++
+	return f.err
+}
+
 type fakeCards struct {
 	ports.CardGateway
 	link    string
+	status  string
 	payment ports.CardPayment
 	err     error
 	asked   []string
@@ -78,6 +105,10 @@ func (f *fakeCards) Create(context.Context, uuid.UUID) (string, error) { return 
 func (f *fakeCards) Payment(_ context.Context, id string) (ports.CardPayment, error) {
 	f.asked = append(f.asked, id)
 	return f.payment, f.err
+}
+
+func (f *fakeCards) Refund(context.Context, ports.CardPayment) (string, error) {
+	return f.status, f.err
 }
 
 // sameUser keeps one user id per server, so that the limit has something to count.
@@ -128,11 +159,13 @@ func newServerWithCards(t *testing.T, users ports.Users, cards *fakeCards) *serv
 		Users:           users,
 		SupportUsername: "review_support",
 	}
+	deps.Refund = command.NewRefundHandler(s.payments, s.stars, nil)
 	if cards != nil {
+		deps.Refund = command.NewRefundHandler(s.payments, s.stars, cards)
 		deps.Checkout = command.NewCheckoutHandler(s.payments, quota.NewRedis(rdb), cards)
 		deps.SyncCard = command.NewSyncCardPaymentHandler(cards, s.payments, s.payments)
 	}
-	Register(s.echo.Group("/v1"), NewHandler(deps), auth)
+	Register(s.echo.Group("/v1"), NewHandler(deps), httpserver.AdminToken(adminToken), auth)
 	return s
 }
 
@@ -154,6 +187,7 @@ func wantError(t *testing.T, rec *httptest.ResponseRecorder, status int, code st
 }
 
 const (
+	adminToken  = "0123456789abcdef0123456789abcdef"
 	statusPath  = "/v1/billing/ultimate"
 	invoicePath = "/v1/billing/ultimate/invoice"
 )

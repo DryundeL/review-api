@@ -3,6 +3,8 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +30,10 @@ func (f fakeCards) Payment(_ context.Context, id string) (ports.CardPayment, err
 		return ports.CardPayment{}, contract.ErrNotFound
 	}
 	return p, nil
+}
+
+func (f fakeCards) Succeeded(context.Context, time.Time) ([]string, error) {
+	return slices.Sorted(maps.Keys(f.payments)), nil
 }
 
 func (f fakeCards) add(user uuid.UUID, paidAt time.Time) string {

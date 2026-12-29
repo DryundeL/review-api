@@ -23,6 +23,7 @@ type HandlerDeps struct {
 	// Checkout and SyncCard are nil when card payments are off.
 	Checkout        *command.CheckoutHandler
 	SyncCard        *command.SyncCardPaymentHandler
+	Refund          *command.RefundHandler
 	Users           ports.Users
 	SupportUsername string
 }
@@ -112,11 +113,8 @@ type yooKassaNotification struct {
 // YooKassa repeats a notification until the answer is 200.
 func (h *Handler) YooKassaWebhook(c echo.Context) error {
 	var n yooKassaNotification
-	if err := c.Bind(&n); err != nil {
-		if he, ok := errors.AsType[*echo.HTTPError](err); ok && he.Code == http.StatusRequestEntityTooLarge {
-			return err
-		}
-		return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+	if err := bind(c, &n); err != nil {
+		return err
 	}
 	var paymentID string
 	switch n.Event {
@@ -139,6 +137,39 @@ func (h *Handler) YooKassaWebhook(c echo.Context) error {
 	return c.NoContent(http.StatusOK)
 }
 
+type refundRequest struct {
+	Provider  string `json:"provider"`
+	PaymentID string `json:"paymentId"`
+}
+
+type refundResponse struct {
+	Refunded       bool `json:"refunded"`
+	RenewalStopped bool `json:"renewalStopped"`
+}
+
+func (h *Handler) CreateRefund(c echo.Context) error {
+	var in refundRequest
+	if err := bind(c, &in); err != nil {
+		return err
+	}
+	result, err := h.d.Refund.Handle(c.Request().Context(), in.Provider, in.PaymentID)
+	if err != nil {
+		return mapError(err)
+	}
+	return c.JSON(http.StatusOK, refundResponse{Refunded: result.Refunded, RenewalStopped: result.RenewalStopped})
+}
+
+func bind(c echo.Context, in any) error {
+	err := c.Bind(in)
+	if err == nil {
+		return nil
+	}
+	if he, ok := errors.AsType[*echo.HTTPError](err); ok && he.Code == http.StatusRequestEntityTooLarge {
+		return err
+	}
+	return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid request body")
+}
+
 func (h *Handler) requireUser(c echo.Context) (uuid.UUID, error) {
 	id, err := authcontract.IdentityFromContext(c.Request().Context())
 	if err != nil {
@@ -153,6 +184,8 @@ func (h *Handler) requireUser(c echo.Context) (uuid.UUID, error) {
 
 func mapError(err error) error {
 	switch {
+	case errors.Is(err, contract.ErrNotFound):
+		return httperr.New(http.StatusNotFound, "NOT_FOUND", "payment not found")
 	case errors.Is(err, contract.ErrAlreadyActive):
 		return httperr.New(http.StatusConflict, "ALREADY_ACTIVE", "subscription is already active")
 	case errors.Is(err, contract.ErrLimited):

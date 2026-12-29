@@ -22,8 +22,9 @@ import (
 type Dependencies struct {
 	Pool  *pgxpool.Pool
 	Stars ports.StarsGateway
-	// Redis, Auth and SupportUsername are needed only where RegisterHTTP is called.
+	// Redis, Admin, Auth and SupportUsername are needed only where RegisterHTTP is called.
 	Redis           *redis.Client
+	Admin           echo.MiddlewareFunc
 	Auth            echo.MiddlewareFunc
 	SupportUsername string
 	// Without the keys card payments are off. MiniAppURL is where buyers return.
@@ -39,7 +40,10 @@ type Module struct {
 	checkStars   *command.CheckStarsPaymentHandler
 	recordStars  *command.RecordStarsPaymentHandler
 	recordRefund *command.RecordStarsRefundHandler
+	refund       *command.RefundHandler
+	syncPayments *command.SyncPaymentsHandler
 	users        ports.Users
+	admin        echo.MiddlewareFunc
 	auth         echo.MiddlewareFunc
 	support      string
 }
@@ -55,14 +59,18 @@ func New(deps Dependencies) *Module {
 		recordStars:  command.NewRecordStarsPaymentHandler(repo, repo, tx),
 		recordRefund: command.NewRecordStarsRefundHandler(repo),
 		users:        repo,
+		admin:        deps.Admin,
 		auth:         deps.Auth,
 		support:      deps.SupportUsername,
 	}
+	var cards ports.CardGateway
 	if deps.YooKassaShopID != "" {
-		cards := yookassa.NewClient(deps.YooKassaShopID, deps.YooKassaSecretKey, deps.MiniAppURL)
+		cards = yookassa.NewClient(deps.YooKassaShopID, deps.YooKassaSecretKey, deps.MiniAppURL)
 		m.checkout = command.NewCheckoutHandler(repo, limiter, cards)
 		m.syncCard = command.NewSyncCardPaymentHandler(cards, repo, tx)
 	}
+	m.refund = command.NewRefundHandler(repo, deps.Stars, cards)
+	m.syncPayments = command.NewSyncPaymentsHandler(deps.Stars, cards, repo, repo, tx)
 	return m
 }
 
@@ -89,9 +97,14 @@ func (m *Module) RecordStarsRefund(ctx context.Context, chargeID string) error {
 	return m.recordRefund.Handle(ctx, chargeID)
 }
 
+// SyncPayments stores payments and refunds the providers know and we missed.
+func (m *Module) SyncPayments(ctx context.Context) error {
+	return m.syncPayments.Handle(ctx)
+}
+
 func (m *Module) RegisterHTTP(g *echo.Group) {
 	billinghttp.Register(g, billinghttp.NewHandler(billinghttp.HandlerDeps{
 		Access: m.access, Invoice: m.invoice, Checkout: m.checkout, SyncCard: m.syncCard,
-		Users: m.users, SupportUsername: m.support,
-	}), m.auth)
+		Refund: m.refund, Users: m.users, SupportUsername: m.support,
+	}), m.admin, m.auth)
 }

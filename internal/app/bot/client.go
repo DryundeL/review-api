@@ -274,18 +274,20 @@ type transactionPeer struct {
 	TransactionType string `json:"transaction_type"`
 	User            *User  `json:"user"`
 	InvoicePayload  string `json:"invoice_payload"`
+	// SubscriptionPeriod is in seconds; absent for a payment that is not a subscription.
+	SubscriptionPeriod int64 `json:"subscription_period"`
 }
 
 // StarTransactions returns invoice payments and refunds from one page of the bot's history,
-// oldest first. Other transactions are left out, so the result may be shorter than the page.
-func (c *Client) StarTransactions(ctx context.Context, offset, limit int) ([]contract.StarTransaction, error) {
+// oldest first. Other transactions are left out; read counts them too.
+func (c *Client) StarTransactions(ctx context.Context, offset, limit int) (found []contract.StarTransaction, read int, err error) {
 	var page struct {
 		Transactions []starTransaction `json:"transactions"`
 	}
 	if err := c.post(ctx, "getStarTransactions", map[string]any{"offset": offset, "limit": limit}, &page); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out := make([]contract.StarTransaction, 0, len(page.Transactions))
+	found = make([]contract.StarTransaction, 0, len(page.Transactions))
 	for _, t := range page.Transactions {
 		peer, refund := t.Source, false
 		if t.Receiver != nil {
@@ -295,15 +297,16 @@ func (c *Client) StarTransactions(ctx context.Context, offset, limit int) ([]con
 			(!refund && peer.TransactionType != "invoice_payment") {
 			continue
 		}
-		out = append(out, contract.StarTransaction{
-			StarsPayment: contract.StarsPayment{
-				ChargeID: t.ID, Currency: contract.CurrencyStars, Payload: peer.InvoicePayload,
-				TelegramID: peer.User.ID, Amount: t.Amount, PaidAt: time.Unix(t.Date, 0),
-			},
-			Refund: refund,
-		})
+		payment := contract.StarsPayment{
+			ChargeID: t.ID, Currency: contract.CurrencyStars, Payload: peer.InvoicePayload,
+			TelegramID: peer.User.ID, Amount: t.Amount, PaidAt: time.Unix(t.Date, 0),
+		}
+		if peer.SubscriptionPeriod > 0 {
+			payment.ExpiresAt = time.Unix(t.Date+peer.SubscriptionPeriod, 0)
+		}
+		found = append(found, contract.StarTransaction{StarsPayment: payment, Refund: refund})
 	}
-	return out, nil
+	return found, len(page.Transactions), nil
 }
 
 func (c *Client) post(ctx context.Context, method string, payload any, result any) error {

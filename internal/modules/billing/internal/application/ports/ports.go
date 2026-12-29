@@ -16,7 +16,9 @@ type StarsGateway interface {
 	// RefundStars returns contract.ErrAlreadyRefunded for a charge refunded before.
 	RefundStars(ctx context.Context, telegramID int64, chargeID string) error
 	CancelStarsRenewal(ctx context.Context, telegramID int64, chargeID string) error
-	StarTransactions(ctx context.Context, offset, limit int) ([]contract.StarTransaction, error)
+	// StarTransactions returns payments and refunds from one page of the bot's history, oldest first.
+	// read is the size of the page with everything else: less than limit means the last page.
+	StarTransactions(ctx context.Context, offset, limit int) (found []contract.StarTransaction, read int, err error)
 }
 
 // CardPayment is a payment as YooKassa reports it.

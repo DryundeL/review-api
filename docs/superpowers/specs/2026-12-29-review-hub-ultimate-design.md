@@ -174,8 +174,9 @@ All billing endpoints except the webhook need a signed-in user.
 
 - `/paysupport`: how to ask for help, with the contact from the new required variable
   `SUPPORT_USERNAME` (a Telegram username), and a request to send the payment receipt.
-- `/terms`: what is included, 50 Stars every 30 days until cancelled, or 99 RUB once for 30 days, where to cancel, what stays
-  after the end, refund on request within 7 days of a payment, the contact.
+- `/terms`: what is included, 50 Stars every 30 days until cancelled, where to cancel, what stays
+  after the end, refund on request within 7 days of a payment, the contact. The card price is named
+  only in the terms on the website: inside Telegram digital goods are sold for Stars.
 - Both in Russian and English, chosen as for other commands.
 
 ## What subscribers get
@@ -225,7 +226,7 @@ The author objects of these responses get optional `nameplate` and `badge` image
 | Place | Today | After |
 |---|---|---|
 | Feed, reviews, review search | frame, backdrop | + nameplate, badge |
-| Comments, tops and templates, people who liked a top, battles | photo only | + frame, nameplate, badge |
+| Comments under reviews and tops, tops and templates, battles | photo only | + frame, nameplate, badge |
 | Followers, following, requests, user search, popular authors | photo only | + frame, nameplate, badge |
 | Profile | background, frame, backdrop | + badge; no nameplate over the background |
 | Notifications | photo only | no change |
@@ -261,7 +262,7 @@ review-hub ultimate
 ✓ A badge: one of 14
 ✓ Reviews up to 50,000 characters
 
-▸ Terms (opens here, same text as /terms)
+▸ Terms (opens here, same as /terms; the website adds the card)
 ☐ I have read and accept the terms
 [ Subscribe for 50 ⭐ ]        → active: "Paid until 28 January" and how to cancel
 [ 99 ₽ for 30 days: card or SBP ]    website only

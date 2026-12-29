@@ -49,8 +49,11 @@ func TestEditorBodyLimit(t *testing.T) {
 		}
 		return c.NoContent(http.StatusOK)
 	})
-	for _, tc := range []struct{ kib, status int }{{600, http.StatusOK}, {700, http.StatusRequestEntityTooLarge}} {
-		payload := `{"body":"` + strings.Repeat("a", tc.kib*1024) + `","revision":1}`
+	// The app checks the same number: src/features/create-review/model/validate.ts.
+	const limit = 640 * 1024
+	const head, tail = `{"body":"`, `","revision":1}`
+	for _, tc := range []struct{ size, status int }{{limit, http.StatusOK}, {limit + 1, http.StatusRequestEntityTooLarge}} {
+		payload := head + strings.Repeat("a", tc.size-len(head)-len(tail)) + tail
 		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(payload))
 		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 		rec := httptest.NewRecorder()
@@ -63,7 +66,7 @@ func TestEditorBodyLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		if status != tc.status {
-			t.Fatalf("%d KiB: status=%d want %d", tc.kib, status, tc.status)
+			t.Fatalf("%d bytes: status=%d want %d", tc.size, status, tc.status)
 		}
 	}
 }

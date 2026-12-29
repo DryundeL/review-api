@@ -21,7 +21,8 @@ import (
 )
 
 // maxWriteBodyBytes caps editor requests: 50 000 text characters say nothing about markup size.
-const maxWriteBodyBytes = "640K"
+// KiB, because plain K means 1000 bytes and the app checks 640 * 1024.
+const maxWriteBodyBytes = "640KiB"
 
 // Only editable fields are bound; author, status and counters never come from the client.
 type createReviewBody struct {

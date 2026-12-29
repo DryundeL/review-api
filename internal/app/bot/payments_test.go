@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,7 @@ var testUserID = uuid.MustParse("6f9619ff-8b86-4011-b42d-00c04fc964ff")
 type fakeBilling struct {
 	calls    *[]string
 	err      error
+	hang     bool          // the check ends only with its context
 	left     time.Duration // time to the deadline of the last check
 	receipt  billingcontract.StarsReceipt
 	checked  billingcontract.StarsPreCheckout
@@ -37,12 +39,19 @@ func (f *fakeBilling) CheckStarsPayment(ctx context.Context, q billingcontract.S
 	*f.calls = append(*f.calls, "check")
 	f.left = timeLeft(ctx)
 	f.checked = q
+	if f.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return f.err
 }
 
 func (f *fakeBilling) RecordStarsPayment(_ context.Context, p billingcontract.StarsPayment) (billingcontract.StarsReceipt, error) {
 	*f.calls = append(*f.calls, "record")
 	f.recorded = p
+	if p.PaidAt.IsZero() {
+		return billingcontract.StarsReceipt{}, billingcontract.ErrInvalid
+	}
 	return f.receipt, f.err
 }
 
@@ -65,6 +74,7 @@ type payerUsers struct {
 	fakeUsers
 	calls  *[]string
 	idErr  error
+	hang   bool          // EnsureUser ends only with its context
 	left   time.Duration // time to the deadline of the last EnsureUser
 	idLeft time.Duration // the same for UserID
 }
@@ -72,6 +82,10 @@ type payerUsers struct {
 func (p *payerUsers) EnsureUser(ctx context.Context, profile contract.TelegramProfile) error {
 	*p.calls = append(*p.calls, "ensure")
 	p.left = timeLeft(ctx)
+	if p.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return p.fakeUsers.EnsureUser(ctx, profile)
 }
 
@@ -293,6 +307,63 @@ func TestPreCheckoutDeadline(t *testing.T) {
 	}
 }
 
+// Telegram no longer waits for it, so a repeat would only hold up the updates behind it.
+func TestPreCheckoutOutOfTimeIsDropped(t *testing.T) {
+	t.Parallel()
+	for name, hang := range map[string]func(*paymentBot){
+		"profile": func(b *paymentBot) { b.users.hang = true },
+		"billing": func(b *paymentBot) { b.billing.hang = true },
+		"answer": func(b *paymentBot) {
+			b.app.client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The test server starts outside the bubble: waiting for the network would stop its clock.
+			b := newPaymentBot(t)
+			hang(b)
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				if err := b.app.handle(context.Background(), preCheckout("en")); err != nil {
+					t.Errorf("err = %v, want the update dropped", err)
+				}
+				if spent := time.Since(start); spent != 8*time.Second {
+					t.Errorf("spent %v, want 8s", spent)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				if err := b.app.handle(ctx, preCheckout("en")); err == nil {
+					t.Error("a stopping bot must keep the update")
+				}
+			})
+			b.assertLog(t, "pre-checkout not answered", "user_id="+testUserID.String())
+			if n := strings.Count(b.logs.String(), "\n"); n != 1 {
+				t.Errorf("log lines = %d, want 1: %s", n, b.logs)
+			}
+			b.assertPrivacy(t)
+		})
+	}
+}
+
+func TestPreCheckoutReadsUserIDOnce(t *testing.T) {
+	t.Parallel()
+	b := newPaymentBot(t)
+	b.users.err, b.billing.err = contract.ErrInvalidProfile, billingcontract.ErrLinkUsed
+	b.status = http.StatusBadRequest
+	if err := b.app.handle(context.Background(), preCheckout("en")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"ensure", "check", "answerPreCheckoutQuery", "user id"}; !slices.Equal(b.calls, want) {
+		t.Errorf("calls = %v, want %v", b.calls, want)
+	}
+	b.assertLog(t, "payer profile is invalid", "pre-checkout refused", "pre-checkout not answered")
+	if n := strings.Count(b.logs.String(), "user_id="+testUserID.String()); n != 3 {
+		t.Errorf("lines with the user id = %d, want 3: %s", n, b.logs)
+	}
+}
+
 // The user id is only for logs: without it the payer is still answered and the payment stored.
 func TestPaymentsWithoutUserID(t *testing.T) {
 	t.Parallel()
@@ -372,7 +443,7 @@ func TestSuccessfulPaymentWithoutExpiration(t *testing.T) {
 	}
 }
 
-// Billing refuses a zero time, and the daily check stores the payment with the date from the history.
+// Billing refuses it, and the daily check stores the payment with the date from the history.
 func TestSuccessfulPaymentWithoutDate(t *testing.T) {
 	t.Parallel()
 	b := newPaymentBot(t)
@@ -384,6 +455,11 @@ func TestSuccessfulPaymentWithoutDate(t *testing.T) {
 	if !b.billing.recorded.PaidAt.IsZero() {
 		t.Fatalf("paid = %v, want zero", b.billing.recorded.PaidAt)
 	}
+	if want := []string{"ensure", "record", "user id"}; !slices.Equal(b.calls, want) {
+		t.Errorf("calls = %v, want %v", b.calls, want)
+	}
+	b.assertLog(t, "level=ERROR", "stars payment skipped", "payment_id=charge-1", "user_id="+testUserID.String())
+	b.assertPrivacy(t)
 }
 
 func TestSuccessfulPaymentErrors(t *testing.T) {

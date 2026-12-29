@@ -37,33 +37,45 @@ func (a *App) handlePreCheckout(ctx context.Context, q *PreCheckoutQuery) error 
 	}
 	answerCtx, cancel := context.WithTimeout(ctx, preCheckoutTimeout)
 	defer cancel()
-	known, err := a.ensurePayer(answerCtx, q.From)
-	if err != nil {
+	invalidProfile, refused, err := a.answerPreCheckout(answerCtx, q)
+	// Repeating these cannot help: Telegram rejected the answer or no longer waits for it.
+	var api *APIError
+	rejected := errors.As(err, &api) && !api.Temporary()
+	late := err != nil && ctx.Err() == nil && errors.Is(answerCtx.Err(), context.DeadlineExceeded)
+	if !invalidProfile && refused == nil && !rejected && !late {
 		return err
 	}
-	if !known {
-		defer a.logInvalidPayer(ctx, q.From.ID)
+	payer := a.payer(ctx, q.From.ID)
+	if invalidProfile {
+		a.log.Warn("payer profile is invalid", payer)
 	}
-	var refusal string
-	reason := a.billing.CheckStarsPayment(answerCtx, billingcontract.StarsPreCheckout{
-		TelegramID: q.From.ID, Currency: q.Currency, Payload: q.InvoicePayload,
-	})
-	if reason != nil {
-		var refused bool
-		if refusal, refused = paymentRefusal(isRussian(q.From.LanguageCode), reason); !refused {
-			return reason
-		}
+	if refused != nil {
+		a.log.Warn("pre-checkout refused", payer, "reason", refused)
 	}
-	err = a.client.AnswerPreCheckout(answerCtx, q.ID, refusal)
-	if reason != nil {
-		a.log.Warn("pre-checkout refused", a.payer(ctx, q.From.ID), "reason", reason)
-	}
-	var api *APIError
-	if errors.As(err, &api) && !api.Temporary() {
-		a.log.Warn("pre-checkout not answered", a.payer(ctx, q.From.ID), "error", err)
+	if rejected || late {
+		a.log.Warn("pre-checkout not answered", payer, "error", err)
 		return nil
 	}
 	return err
+}
+
+// answerPreCheckout returns the reason of a refusal apart from err, which means there was no answer.
+func (a *App) answerPreCheckout(ctx context.Context, q *PreCheckoutQuery) (invalidProfile bool, refused, err error) {
+	invalidProfile, err = a.ensurePayer(ctx, q.From)
+	if err != nil {
+		return invalidProfile, nil, err
+	}
+	refused = a.billing.CheckStarsPayment(ctx, billingcontract.StarsPreCheckout{
+		TelegramID: q.From.ID, Currency: q.Currency, Payload: q.InvoicePayload,
+	})
+	var refusal string
+	if refused != nil {
+		var decided bool
+		if refusal, decided = paymentRefusal(isRussian(q.From.LanguageCode), refused); !decided {
+			return invalidProfile, nil, refused
+		}
+	}
+	return invalidProfile, refused, a.client.AnswerPreCheckout(ctx, q.ID, refusal)
 }
 
 // handleSuccessfulPayment returns only errors a repeated delivery can fix: the offset does not move
@@ -75,12 +87,12 @@ func (a *App) handleSuccessfulPayment(ctx context.Context, message *Message) err
 		a.log.Error("stars payment skipped, no payer", "payment_id", chargeID)
 		return nil
 	}
-	known, err := a.ensurePayer(ctx, message.From)
+	invalidProfile, err := a.ensurePayer(ctx, message.From)
 	if err != nil {
 		return err
 	}
-	if !known {
-		defer a.logInvalidPayer(ctx, message.From.ID)
+	if invalidProfile {
+		defer func() { a.log.Warn("payer profile is invalid", a.payer(ctx, message.From.ID)) }()
 	}
 	payment := billingcontract.StarsPayment{
 		ChargeID:   chargeID,
@@ -123,18 +135,14 @@ func (a *App) handleRefundedPayment(ctx context.Context, refund *RefundedPayment
 	return err
 }
 
-// ensurePayer creates the profile as /start does. It reports false for a profile that cannot be
-// stored, which is not an error: billing then decides by what is already stored.
-func (a *App) ensurePayer(ctx context.Context, from *User) (bool, error) {
-	err := a.users.EnsureUser(ctx, telegramProfile(from))
+// ensurePayer creates the profile as /start does. A profile that cannot be stored is not an
+// error: billing then decides by what is already stored.
+func (a *App) ensurePayer(ctx context.Context, from *User) (invalidProfile bool, err error) {
+	err = a.users.EnsureUser(ctx, telegramProfile(from))
 	if errors.Is(err, contract.ErrInvalidProfile) {
-		return false, nil
+		return true, nil
 	}
-	return err == nil, err
-}
-
-func (a *App) logInvalidPayer(ctx context.Context, telegramID int64) {
-	a.log.Warn("payer profile is invalid", a.payer(ctx, telegramID))
+	return false, err
 }
 
 // payer is the user id for a log line; an empty attribute, which slog leaves out, when it is not

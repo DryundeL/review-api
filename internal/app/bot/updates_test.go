@@ -103,6 +103,8 @@ func TestClassifyMessageButtonsAndCommands(t *testing.T) {
 		{"Mute notifications", "en", actionMute},
 		{"Unmute notifications", "en", actionUnmute},
 		{"hello", "ru", actionNone},
+		{"/paysupport", "ru", actionPaySupport},
+		{"/terms@bot", "en", actionTerms},
 	}
 	for _, tc := range cases {
 		if got := classifyMessage(tc.text, tc.lang); got != tc.want {

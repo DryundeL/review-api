@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"review-api/internal/modules/users/contract"
 )
 
@@ -25,6 +27,10 @@ func (f *fakeUsers) EnsureUser(_ context.Context, profile contract.TelegramProfi
 	f.calls++
 	f.profile = profile
 	return f.err
+}
+
+func (f *fakeUsers) UserID(context.Context, int64) (uuid.UUID, error) {
+	return testUserID, nil
 }
 
 func (f *fakeUsers) AllowNotifications(_ context.Context, _ int64) (bool, error) {

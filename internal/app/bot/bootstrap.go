@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
 	"review-api/internal/modules/auth"
+	"review-api/internal/modules/billing"
 	"review-api/internal/modules/users"
 	"review-api/internal/modules/users/contract"
 	"review-api/internal/platform/config"
@@ -23,19 +25,22 @@ const serviceName = "review-api-bot"
 
 type userGateway interface {
 	EnsureUser(context.Context, contract.TelegramProfile) error
+	UserID(context.Context, int64) (uuid.UUID, error)
 	AllowNotifications(context.Context, int64) (bool, error)
 	SetAllowNotifications(context.Context, int64, bool) error
 }
 
 type App struct {
-	db          *pgxpool.Pool
-	redis       *redis.Client
-	users       userGateway
-	logins      loginGateway
-	client      *Client
-	log         *slog.Logger
-	miniAppURL  string
-	miniAppName string
+	db              *pgxpool.Pool
+	redis           *redis.Client
+	users           userGateway
+	logins          loginGateway
+	billing         billingGateway
+	client          *Client
+	log             *slog.Logger
+	miniAppURL      string
+	miniAppName     string
+	supportUsername string
 }
 
 func Bootstrap(ctx context.Context) (*App, error) {
@@ -70,15 +75,18 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		JWTSecret:   cfg.App.JWTSecret,
 		BotUsername: cfg.App.TelegramBotUsername,
 	})
+	client := NewClient(cfg.App.TelegramBotToken)
 	return &App{
-		db:          pool,
-		redis:       rdb,
-		users:       users.New(users.Dependencies{Pool: pool}),
-		logins:      authMod,
-		client:      NewClient(cfg.App.TelegramBotToken),
-		log:         observability.Logger(),
-		miniAppURL:  miniAppURL,
-		miniAppName: miniAppName,
+		db:              pool,
+		redis:           rdb,
+		users:           users.New(users.Dependencies{Pool: pool}),
+		logins:          authMod,
+		billing:         billing.New(billing.Dependencies{Pool: pool, Stars: client}),
+		client:          client,
+		log:             observability.Logger(),
+		miniAppURL:      miniAppURL,
+		miniAppName:     miniAppName,
+		supportUsername: cfg.App.SupportUsername,
 	}, nil
 }
 
@@ -92,6 +100,8 @@ func (a *App) Run(ctx context.Context) error {
 		{Command: "start", Description: "Старт / Start"},
 		{Command: "mute", Description: "Выключить уведомления / Mute"},
 		{Command: "unmute", Description: "Включить уведомления / Unmute"},
+		{Command: "paysupport", Description: "Помощь с оплатой / Payment support"},
+		{Command: "terms", Description: "Условия Ultimate / Ultimate terms"},
 	}); err != nil {
 		a.log.Warn("bot commands not set", "error", err)
 	}
@@ -142,8 +152,20 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 func (a *App) handle(ctx context.Context, update Update) error {
+	if update.PreCheckoutQuery != nil {
+		return a.handlePreCheckout(ctx, update.PreCheckoutQuery)
+	}
 	if update.CallbackQuery != nil {
 		return a.handleLoginCallback(ctx, update.CallbackQuery)
+	}
+	// Payment messages have no text and must not be read as commands.
+	if message := update.Message; message != nil {
+		if message.SuccessfulPayment != nil {
+			return a.handleSuccessfulPayment(ctx, message)
+		}
+		if message.RefundedPayment != nil {
+			return a.handleRefundedPayment(ctx, message.RefundedPayment)
+		}
 	}
 	if id, ok := loginStartID(update); ok {
 		return a.handleLoginStart(ctx, update, id)
@@ -159,6 +181,10 @@ func (a *App) handle(ctx context.Context, update Update) error {
 		return a.setNotificationsMuted(ctx, profile, chatID, true)
 	case actionUnmute:
 		return a.setNotificationsMuted(ctx, profile, chatID, false)
+	case actionPaySupport:
+		return a.send(ctx, chatID, paySupportMessage(isRussian(profile.LanguageCode), a.supportUsername), nil)
+	case actionTerms:
+		return a.send(ctx, chatID, termsMessage(isRussian(profile.LanguageCode), a.supportUsername), nil)
 	default:
 		return nil
 	}

@@ -60,9 +60,33 @@ func NewClient(token string) *Client {
 }
 
 type Update struct {
-	UpdateID      int64          `json:"update_id"`
-	Message       *Message       `json:"message"`
-	CallbackQuery *CallbackQuery `json:"callback_query"`
+	UpdateID         int64             `json:"update_id"`
+	Message          *Message          `json:"message"`
+	CallbackQuery    *CallbackQuery    `json:"callback_query"`
+	PreCheckoutQuery *PreCheckoutQuery `json:"pre_checkout_query"`
+}
+
+type PreCheckoutQuery struct {
+	ID             string `json:"id"`
+	From           *User  `json:"from"`
+	Currency       string `json:"currency"`
+	TotalAmount    int    `json:"total_amount"`
+	InvoicePayload string `json:"invoice_payload"`
+}
+
+type SuccessfulPayment struct {
+	Currency                   string `json:"currency"`
+	TotalAmount                int    `json:"total_amount"`
+	InvoicePayload             string `json:"invoice_payload"`
+	SubscriptionExpirationDate int64  `json:"subscription_expiration_date"`
+	TelegramPaymentChargeID    string `json:"telegram_payment_charge_id"`
+}
+
+type RefundedPayment struct {
+	Currency                string `json:"currency"`
+	TotalAmount             int    `json:"total_amount"`
+	InvoicePayload          string `json:"invoice_payload"`
+	TelegramPaymentChargeID string `json:"telegram_payment_charge_id"`
 }
 
 type CallbackQuery struct {
@@ -73,10 +97,13 @@ type CallbackQuery struct {
 }
 
 type Message struct {
-	MessageID int64  `json:"message_id"`
-	From      *User  `json:"from"`
-	Chat      Chat   `json:"chat"`
-	Text      string `json:"text"`
+	MessageID         int64              `json:"message_id"`
+	From              *User              `json:"from"`
+	Chat              Chat               `json:"chat"`
+	Date              int64              `json:"date"`
+	Text              string             `json:"text"`
+	SuccessfulPayment *SuccessfulPayment `json:"successful_payment"`
+	RefundedPayment   *RefundedPayment   `json:"refunded_payment"`
 }
 
 type Chat struct {
@@ -97,7 +124,7 @@ type User struct {
 func (c *Client) GetUpdates(ctx context.Context, offset int64) ([]Update, error) {
 	payload := map[string]any{
 		"timeout":         pollSeconds,
-		"allowed_updates": []string{"message", "callback_query"},
+		"allowed_updates": []string{"message", "callback_query", "pre_checkout_query"},
 	}
 	if offset > 0 {
 		payload["offset"] = offset
@@ -165,6 +192,18 @@ func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
 		payload["text"] = text
 	}
 	return c.post(ctx, "answerCallbackQuery", payload, nil)
+}
+
+// AnswerPreCheckout approves the payment when refusal is empty; otherwise Telegram shows it to the payer.
+func (c *Client) AnswerPreCheckout(ctx context.Context, id, refusal string) error {
+	if id == "" || len(id) > 256 {
+		return fmt.Errorf("telegram answerPreCheckoutQuery: invalid request")
+	}
+	payload := map[string]any{"pre_checkout_query_id": id, "ok": refusal == ""}
+	if refusal != "" {
+		payload["error_message"] = refusal
+	}
+	return c.post(ctx, "answerPreCheckoutQuery", payload, nil)
 }
 
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, markup any) error {

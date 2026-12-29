@@ -31,6 +31,8 @@ const (
 	actionStart
 	actionMute
 	actionUnmute
+	actionPaySupport
+	actionTerms
 )
 
 func messageProfile(update Update) (contract.TelegramProfile, int64, bool) {
@@ -74,6 +76,10 @@ func classifyMessage(text, languageCode string) botAction {
 		return actionMute
 	case "/unmute":
 		return actionUnmute
+	case "/paysupport":
+		return actionPaySupport
+	case "/terms":
+		return actionTerms
 	}
 
 	ru := isRussian(languageCode)

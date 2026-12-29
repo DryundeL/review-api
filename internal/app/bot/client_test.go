@@ -24,6 +24,9 @@ func TestClientGetUpdates(t *testing.T) {
 			t.Errorf("path = %s", r.URL.Path)
 		}
 		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"allowed_updates":["message","callback_query","pre_checkout_query"]`) {
+			t.Errorf("allowed_updates: %s", body)
+		}
 		if strings.Contains(string(body), `"offset"`) {
 			t.Errorf("offset sent on first poll: %s", body)
 		}

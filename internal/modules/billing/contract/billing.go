@@ -30,8 +30,10 @@ var (
 	// ErrLinkUsed: another person already paid with this link.
 	ErrLinkUsed        = errors.New("link already used")
 	ErrAlreadyRefunded = errors.New("already refunded")
-	ErrLimited         = errors.New("too many payment links")
-	ErrUnavailable     = errors.New("payment unavailable")
+	// ErrRefundCanceled: YooKassa refused the refund and answers the same for a day.
+	ErrRefundCanceled = errors.New("refund canceled")
+	ErrLimited        = errors.New("too many payment links")
+	ErrUnavailable    = errors.New("payment unavailable")
 )
 
 type StarsInvoice struct {

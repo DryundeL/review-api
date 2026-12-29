@@ -1,9 +1,12 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,6 +29,7 @@ type refundWorld struct {
 	cancelErr, markErr error
 	refundErr, cardErr error
 	calls              []string
+	onRefund           func()
 }
 
 func (w *refundWorld) Find(_ context.Context, provider, id string) (domain.Payment, error) {
@@ -42,8 +46,14 @@ func (w *refundWorld) FirstCharge(_ context.Context, userID, subscriptionID uuid
 	return "first", nil
 }
 
-func (w *refundWorld) MarkRefunded(_ context.Context, provider, id string, at time.Time) error {
+func (w *refundWorld) MarkRefunded(ctx context.Context, provider, id string, at time.Time) error {
 	w.calls = append(w.calls, "mark "+provider+" "+id)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return errors.New("marking without a time limit")
+	}
 	if w.markErr == nil && w.stored.RefundedAt == nil {
 		w.stored.RefundedAt = &at
 	}
@@ -63,6 +73,9 @@ func (w *refundWorld) RefundStars(_ context.Context, telegramID int64, chargeID 
 		return errors.New("another payer")
 	}
 	w.calls = append(w.calls, "refund "+chargeID)
+	if w.onRefund != nil {
+		w.onRefund()
+	}
 	return w.refundErr
 }
 
@@ -73,6 +86,9 @@ func (w *refundWorld) Payment(_ context.Context, id string) (ports.CardPayment, 
 
 func (w *refundWorld) Refund(_ context.Context, p ports.CardPayment) (string, error) {
 	w.calls = append(w.calls, "refund "+p.ID)
+	if w.onRefund != nil {
+		w.onRefund()
+	}
 	return w.cardStatus, w.refundErr
 }
 
@@ -185,7 +201,14 @@ func TestRefundCard(t *testing.T) {
 	w.card.Refunded = 9900
 	w.check(t, "pending has finished", done, nil, true, read, mark)
 
-	world(0, "canceled").check(t, "canceled", RefundResult{}, contract.ErrUnavailable, false, read, refund)
+	// YooKassa repeats a canceled answer for a day, then the same key starts a new refund.
+	w = world(0, "canceled")
+	w.check(t, "canceled", RefundResult{}, contract.ErrRefundCanceled, false, read, refund)
+	w.check(t, "canceled, repeated", RefundResult{}, contract.ErrRefundCanceled, false, read, refund)
+	w.cardStatus = "succeeded"
+	w.check(t, "canceled, a day later", done, nil, true, read, refund, mark)
+
+	world(0, "odd").check(t, "unknown status", RefundResult{}, contract.ErrUnavailable, false, read, refund)
 
 	w = world(0, "")
 	w.refundErr = down
@@ -199,6 +222,62 @@ func TestRefundCard(t *testing.T) {
 	w = world(0, "succeeded")
 	w.markErr = down
 	w.check(t, "not marked", RefundResult{}, down, false, read, refund, mark)
+}
+
+// An admin who closes the connection during the refund must not leave the access on.
+func TestRefundIsMarkedAfterTheRequestEnds(t *testing.T) {
+	t.Parallel()
+	card := &refundWorld{
+		stored:     domain.Payment{Provider: contract.ProviderYooKassa, ID: testPaymentID, UserID: uuid.New()},
+		card:       ports.CardPayment{ID: testPaymentID, Status: "succeeded", Currency: "RUB", Amount: 9900},
+		cardStatus: "succeeded",
+	}
+	for _, w := range []*refundWorld{starsWorld(), card} {
+		ctx, cancel := context.WithCancel(t.Context())
+		w.onRefund = cancel
+		got, err := NewRefundHandler(w, w, w).Handle(ctx, w.stored.Provider, w.stored.ID)
+		if err != nil || !got.Refunded || w.stored.RefundedAt == nil {
+			t.Errorf("%s: %+v, %v, refunded at %v", w.stored.Provider, got, err, w.stored.RefundedAt)
+		}
+	}
+}
+
+// Not parallel: it replaces the default logger.
+func TestRefundLogs(t *testing.T) {
+	down := errors.New("down")
+	stars := func(change func(*refundWorld)) *refundWorld {
+		w := starsWorld()
+		change(w)
+		return w
+	}
+	for name, tc := range map[string]struct {
+		world *refundWorld
+		want  []string
+	}{
+		"not marked": {stars(func(w *refundWorld) { w.markErr = down }), []string{"level=ERROR", `"refunded but not marked"`}},
+		"refund failed": {stars(func(w *refundWorld) { w.refundErr = down }),
+			[]string{"level=ERROR", `"refund failed"`, "renewal_stopped=true"}},
+		"canceled": {&refundWorld{
+			stored: domain.Payment{Provider: contract.ProviderYooKassa, ID: testPaymentID, UserID: uuid.New()},
+			card:   ports.CardPayment{ID: testPaymentID, Amount: 9900}, cardStatus: "canceled",
+		}, []string{"level=WARN"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			defer slog.SetDefault(previous)
+			w := tc.world
+			if _, err := NewRefundHandler(w, w, w).Handle(t.Context(), w.stored.Provider, w.stored.ID); err == nil {
+				t.Error("no error")
+			}
+			for _, want := range append(tc.want, "payment_id="+w.stored.ID, "user_id="+w.stored.UserID.String()) {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("no %s in the log: %s", want, logs.String())
+				}
+			}
+		})
+	}
 }
 
 func TestRefundUnknownPayment(t *testing.T) {

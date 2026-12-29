@@ -15,6 +15,7 @@ const (
 	// Together they leave time to answer within the write timeout of the HTTP server, as linkTimeout does.
 	cancelTimeout = 4 * time.Second
 	refundTimeout = 8 * time.Second
+	markTimeout   = 2 * time.Second
 )
 
 // RefundResult: Refunded is false while the provider is still working on the refund.
@@ -65,9 +66,9 @@ func (h *RefundHandler) refundStars(ctx context.Context, p domain.Payment) (Refu
 	defer cancel()
 	err = h.stars.RefundStars(refundCtx, *p.TelegramID, p.ID)
 	if err != nil && !errors.Is(err, contract.ErrAlreadyRefunded) {
-		return RefundResult{}, refundFailed(ctx, p, err)
+		return RefundResult{}, refundFailed(ctx, p, err, "renewal_stopped", stopped)
 	}
-	if err := h.payments.MarkRefunded(ctx, p.Provider, p.ID, time.Now()); err != nil {
+	if err := h.markRefunded(ctx, p); err != nil {
 		return RefundResult{}, err
 	}
 	return RefundResult{Refunded: true, RenewalStopped: stopped}, nil
@@ -103,17 +104,33 @@ func (h *RefundHandler) refundCard(ctx context.Context, p domain.Payment) (bool,
 		case "succeeded":
 		case "pending":
 			return false, nil
+		case "canceled":
+			// The key of the request stays the same, it is what prevents a double refund. So YooKassa
+			// repeats this answer for 24 hours.
+			slog.WarnContext(ctx, "card refund canceled by yookassa", "payment_id", p.ID, "user_id", p.UserID)
+			return false, contract.ErrRefundCanceled
 		default:
 			return false, refundFailed(ctx, p, errors.New("refund status "+status))
 		}
 	}
-	if err := h.payments.MarkRefunded(ctx, p.Provider, p.ID, time.Now()); err != nil {
+	if err := h.markRefunded(ctx, p); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func refundFailed(ctx context.Context, p domain.Payment, err error) error {
-	slog.ErrorContext(ctx, "refund failed", "payment_id", p.ID, "user_id", p.UserID, "error", err)
+// markRefunded does not depend on the request: the money is already back.
+func (h *RefundHandler) markRefunded(ctx context.Context, p domain.Payment) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+	defer cancel()
+	err := h.payments.MarkRefunded(ctx, p.Provider, p.ID, time.Now())
+	if err != nil {
+		slog.ErrorContext(ctx, "refunded but not marked", "payment_id", p.ID, "user_id", p.UserID, "error", err)
+	}
+	return err
+}
+
+func refundFailed(ctx context.Context, p domain.Payment, err error, attrs ...any) error {
+	slog.ErrorContext(ctx, "refund failed", append(attrs, "payment_id", p.ID, "user_id", p.UserID, "error", err)...)
 	return contract.ErrUnavailable
 }

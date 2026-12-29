@@ -188,6 +188,9 @@ func mapError(err error) error {
 		return httperr.New(http.StatusNotFound, "NOT_FOUND", "payment not found")
 	case errors.Is(err, contract.ErrAlreadyActive):
 		return httperr.New(http.StatusConflict, "ALREADY_ACTIVE", "subscription is already active")
+	case errors.Is(err, contract.ErrRefundCanceled):
+		return httperr.New(http.StatusConflict, "REFUND_CANCELED", "YooKassa canceled the refund, most often because "+
+			"the shop has not enough money today; make it in the YooKassa account or repeat in 24 hours")
 	case errors.Is(err, contract.ErrLimited):
 		return httperr.New(http.StatusTooManyRequests, "RATE_LIMITED", "too many payment links")
 	case errors.Is(err, contract.ErrUnavailable):

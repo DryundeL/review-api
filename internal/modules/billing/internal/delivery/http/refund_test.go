@@ -52,6 +52,10 @@ func TestRefund(t *testing.T) {
 	want(starsBody, `{"refunded":true,"renewalStopped":true}`)
 	s.cards.payment.Amount, s.cards.status = 9900, "pending"
 	want(cardBody, `{"refunded":false,"renewalStopped":false}`)
+	s.cards.status = "canceled"
+	for range 2 {
+		wantError(t, s.refund(adminToken, cardBody), http.StatusConflict, "REFUND_CANCELED")
+	}
 	s.cards.status = "succeeded"
 	want(cardBody, `{"refunded":true,"renewalStopped":false}`)
 

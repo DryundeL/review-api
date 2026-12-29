@@ -130,6 +130,9 @@ func (h *Handler) YooKassaWebhook(c echo.Context) error {
 	if errors.Is(err, contract.ErrInvalid) {
 		return httperr.New(http.StatusBadRequest, "BAD_REQUEST", "invalid payment id")
 	}
+	if errors.Is(err, contract.ErrPaymentPending) {
+		return mapError(contract.ErrUnavailable)
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "card payment not synced", "payment_id", paymentID, "error", err)
 		return mapError(contract.ErrUnavailable)

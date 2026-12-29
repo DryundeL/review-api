@@ -25,7 +25,7 @@ func (n noTx) WithinTransaction(context.Context, func(context.Context) error) er
 	return nil
 }
 
-func TestSyncCardPaymentIgnores(t *testing.T) {
+func TestSyncCardPaymentStoresNothing(t *testing.T) {
 	t.Parallel()
 	valid := ports.CardPayment{
 		ID: testPaymentID, Status: "succeeded", Currency: "RUB", Amount: 9900, UserID: uuid.New(), PaidAt: time.Now(),
@@ -36,8 +36,8 @@ func TestSyncCardPaymentIgnores(t *testing.T) {
 		apiErr error
 		want   error
 	}{
-		"pending":             {change: func(p *ports.CardPayment) { p.Status = "pending" }},
-		"waiting for capture": {change: func(p *ports.CardPayment) { p.Status = "waiting_for_capture" }},
+		"pending":             {change: func(p *ports.CardPayment) { p.Status = "pending" }, want: contract.ErrPaymentPending},
+		"waiting for capture": {change: func(p *ports.CardPayment) { p.Status = "waiting_for_capture" }, want: contract.ErrPaymentPending},
 		"canceled":            {change: func(p *ports.CardPayment) { p.Status = "canceled" }},
 		"another currency":    {change: func(p *ports.CardPayment) { p.Currency = "USD" }},
 		"no user id":          {change: func(p *ports.CardPayment) { p.UserID = uuid.Nil }},
@@ -65,8 +65,9 @@ func TestSyncCardPaymentLogsAnUnpaidOne(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	cards := &fakeCards{payment: ports.CardPayment{ID: testPaymentID, Status: "pending"}}
-	if err := NewSyncCardPaymentHandler(cards, fakePayments{}, noTx{t}).Handle(context.Background(), testPaymentID); err != nil {
-		t.Fatal(err)
+	err := NewSyncCardPaymentHandler(cards, fakePayments{}, noTx{t}).Handle(context.Background(), testPaymentID)
+	if !errors.Is(err, contract.ErrPaymentPending) {
+		t.Fatalf("err = %v, want %v", err, contract.ErrPaymentPending)
 	}
 	for _, want := range []string{"level=WARN", "payment_id=" + testPaymentID, "status=pending"} {
 		if !strings.Contains(logs.String(), want) {

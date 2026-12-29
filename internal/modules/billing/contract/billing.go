@@ -32,6 +32,8 @@ var (
 	ErrAlreadyRefunded = errors.New("already refunded")
 	// ErrRefundCanceled: YooKassa refused the refund and answers the same for a day.
 	ErrRefundCanceled = errors.New("refund canceled")
+	// ErrPaymentPending: YooKassa does not show the payment as finished yet.
+	ErrPaymentPending = errors.New("payment is not finished")
 	ErrLimited        = errors.New("too many payment links")
 	ErrUnavailable    = errors.New("payment unavailable")
 )

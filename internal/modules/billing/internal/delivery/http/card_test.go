@@ -1,7 +1,9 @@
 package billinghttp
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -86,13 +88,28 @@ func TestWithoutCardKeys(t *testing.T) {
 	wantError(t, s.webhook(succeededEvent(paymentID)), http.StatusNotFound, "NOT_FOUND")
 }
 
+// Not parallel: it replaces the default logger.
+func TestWebhookOfAnUnfinishedPaymentIsNoError(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	s := newServer(t, nil)
+	s.cards.payment = ports.CardPayment{ID: paymentID, Status: "pending"}
+	wantError(t, s.webhook(succeededEvent(paymentID)), http.StatusServiceUnavailable, "UNAVAILABLE")
+	if !strings.Contains(logs.String(), "level=WARN") || strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("log = %s, want a warning only", logs.String())
+	}
+}
+
 func TestWebhook(t *testing.T) {
 	t.Parallel()
 	paid := ports.CardPayment{
 		ID: paymentID, Status: "succeeded", Currency: "RUB", Amount: 9900, UserID: uuid.New(), PaidAt: time.Now(),
 	}
-	pending := paid
-	pending.Status = "pending"
+	pending, canceled := paid, paid
+	pending.Status, canceled.Status = "pending", "canceled"
 	for name, tc := range map[string]struct {
 		body     string
 		payment  ports.CardPayment
@@ -107,7 +124,8 @@ func TestWebhook(t *testing.T) {
 			body:    `{"event":"refund.succeeded","object":{"id":"` + refundID + `","payment_id":"` + paymentID + `"}}`,
 			payment: paid, status: 200, asked: []string{paymentID}, stored: 1,
 		},
-		"the body is not believed": {body: succeededEvent(paymentID), payment: pending, status: 200, asked: []string{paymentID}},
+		"the body is not believed": {body: succeededEvent(paymentID), payment: pending, status: 503, asked: []string{paymentID}},
+		"canceled":                 {body: succeededEvent(paymentID), payment: canceled, status: 200, asked: []string{paymentID}},
 		"forged id":                {body: succeededEvent(paymentID), apiErr: contract.ErrNotFound, status: 200, asked: []string{paymentID}},
 		"other event":              {body: `{"event":"payment.canceled","object":{"id":"` + paymentID + `"}}`, status: 200},
 		"other event, odd id":      {body: `{"event":"payment_method.active","object":{"id":"x"}}`, status: 200},

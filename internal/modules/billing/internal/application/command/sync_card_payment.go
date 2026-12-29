@@ -25,7 +25,8 @@ func NewSyncCardPaymentHandler(cards ports.CardGateway, payments ports.Payments,
 }
 
 // Handle brings one stored payment in line with YooKassa. The id may come from anyone; every
-// fact comes from the API. A payment that gives no access is not an error, repeating cannot help it.
+// fact comes from the API. A payment that gives no access is not an error, repeating cannot help it;
+// one that is not finished is contract.ErrPaymentPending.
 func (h *SyncCardPaymentHandler) Handle(ctx context.Context, paymentID string) error {
 	if !domain.IsCardPaymentID(paymentID) {
 		return contract.ErrInvalid
@@ -39,8 +40,11 @@ func (h *SyncCardPaymentHandler) Handle(ctx context.Context, paymentID string) e
 		return err
 	}
 	if p.Status != "succeeded" {
-		// The notification may be ahead of the API.
 		slog.WarnContext(ctx, "card payment is not paid", "payment_id", paymentID, "status", p.Status)
+		if p.Status == "pending" || p.Status == "waiting_for_capture" {
+			// The notification may be ahead of the API.
+			return contract.ErrPaymentPending
+		}
 		return nil
 	}
 	if p.Currency != contract.CurrencyRUB || p.UserID == uuid.Nil {

@@ -29,6 +29,7 @@ type syncWorld struct {
 	cardSince time.Time
 	cardErr   error
 	badCard   string
+	pending   string // a card payment YooKassa still shows as pending
 	asked     []string
 	refundAt  time.Time
 }
@@ -56,6 +57,9 @@ func (w *syncWorld) Payment(_ context.Context, id string) (ports.CardPayment, er
 	w.asked = append(w.asked, id)
 	if id == w.badCard {
 		return ports.CardPayment{}, errors.New("api down")
+	}
+	if id == w.pending {
+		return ports.CardPayment{ID: id, Status: "pending"}, nil
 	}
 	return ports.CardPayment{ID: id, Status: "canceled"}, nil
 }
@@ -150,6 +154,18 @@ func TestSyncStoresNothingFromHalfOfTheHistory(t *testing.T) {
 	}
 	if !slices.Equal(w.asked, w.cardIDs) {
 		t.Fatalf("card payments asked = %v, want them checked without Telegram", w.asked)
+	}
+}
+
+func TestSyncSkipsAPendingCardPayment(t *testing.T) {
+	t.Parallel()
+	ids := []string{testPaymentID, testPaymentID[:35] + "0"}
+	w := &syncWorld{pages: []starsPage{{}}, cardIDs: ids, pending: ids[0]}
+	if err := w.sync(w); err != nil {
+		t.Fatalf("err = %v, want nil: the next check finds it", err)
+	}
+	if !slices.Equal(w.asked, ids) {
+		t.Fatalf("asked = %v, want %v", w.asked, ids)
 	}
 }
 

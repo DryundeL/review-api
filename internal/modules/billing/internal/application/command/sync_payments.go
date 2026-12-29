@@ -139,7 +139,8 @@ func (h *SyncPaymentsHandler) syncCards(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := h.syncCard.Handle(ctx, id); err != nil {
+		// A payment that is not finished yet is left to its notification and to the next check.
+		if err := h.syncCard.Handle(ctx, id); err != nil && !errors.Is(err, contract.ErrPaymentPending) {
 			slog.ErrorContext(ctx, "card payment not synced", "payment_id", id, "error", err)
 			failed++
 		}

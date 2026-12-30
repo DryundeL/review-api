@@ -1,6 +1,6 @@
 # review-hub ultimate, stage 3 Design: bigger battles and tier lists, battle end, common rating
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-30. Plan: `docs/superpowers/plans/2026-12-30-ultimate-battles-tier-lists.md`.
 
 ## Intent
 
@@ -140,11 +140,15 @@ How it is counted:
 
 ## Release
 
-1. Backend with the migration. The limits only widen, so the code running during the release keeps working. An old page ignores new fields.
-2. Frontend: editors, cards, the rating, the Ultimate page; then the bot's terms and the invoice text.
-3. Check with a real subscriber: a battle with 8 options and an end, a template with more than 50 items, the rating.
+The order was changed while planning: the app released today refuses a battle with more than 4 options, and one such
+battle in the feed or in the section would replace the whole page with a loading error.
 
-A tab opened before step 2 shows a finished battle with percents, and a vote there ends with "Could not vote". After a
+1. Frontend that can read: battle cards, results, the common rating. Nothing visible changes yet.
+2. Backend with the migration. The limits only widen, so the code running during the release keeps working.
+3. Frontend that can create: both editors and the Ultimate page. Then the bot's terms and the invoice text.
+4. Check with a real subscriber: a battle with 8 options and an end, a template with more than 50 items, the rating.
+
+A tab opened before step 1 and never reloaded shows that error once a bigger battle appears; a reload fixes it. After a
 rollback of the backend, finished battles take votes again and a template above 50 items cannot be saved; nothing is lost.
 
 ## Risks

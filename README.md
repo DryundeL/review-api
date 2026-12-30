@@ -44,6 +44,10 @@ go run ./cmd/bot
 - `GET /v1/media-objects/:type/:id/top-reviews` — до 5 опубликованных обзоров по лайкам (убывание); при равенстве — `created_at DESC, id DESC`. Ответ `{ "items": [...] }` в формате списка обзоров; без обзоров — пустой массив, неизвестный тип или UUID — 404. Авторизация необязательна; с Bearer возвращается голос пользователя. Параметры пагинации не применяются.
 - `GET /v1/catalog` — типы каталога с числом произведений и жанрами, у которых есть своя страница
 - `GET /v1/catalog/:type?genre=<slug>&page=` — страница каталога, 48 произведений; `GET /v1/catalog/:type/genres` — жанры типа. Подробнее: [frontend-api-changes.md](docs/frontend-api-changes.md)
+- `POST /v1/media-objects/lookup` — `{ "url": "..." }`, только с подпиской: прочитать произведение по ссылке. Ответ — `existing` или `candidate` и `similar`. Не больше 30 запросов к источникам в час
+- `POST /v1/media-objects` — `{ "url": "..." }`, только с подпиской: добавить произведение в каталог, 201 или 200, если оно уже есть. Не больше 10 за 24 часа
+- `GET /v1/admin/media-objects/added?cursor=&limit=` — что добавили люди, новые первыми (по умолчанию 20, не больше 100), заголовок `X-Admin-Token`
+- `DELETE /v1/admin/media-objects/:type/:id` — удалить добавленное человеком, тот же заголовок. С обзорами — 409 `HAS_REVIEWS`; если произведение есть в библиотеках — 409 `IN_LIBRARIES` с числом, `?force=true` удалит и эти записи
 - `POST /v1/admin/media-objects/import` — пакетный импорт JSON или CSV, заголовок `X-Admin-Token`
   - JSON: `{ "items": [{ "title": "Матрица", "originalTitle": "The Matrix", "type": "movie", "info": { "genre": "sci-fi", "releaseYear": 1999, "releaseStatus": "completed" } }] }`. Поля `posterUrl`, `externalSource`, `externalId` остаются на верхнем уровне.
   - CSV header: `title,original_title,type,info,poster_url,external_source,external_id`; обязательны `title,type,info`. В `info` — JSON-объект с экранированием по правилам CSV: `"{""genre"":""sci-fi"",""releaseYear"":1999,""releaseStatus"":""completed""}"`.

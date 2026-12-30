@@ -32,6 +32,7 @@ var (
 	}
 
 	factProperties = []string{
+		"P1476",
 		"P31", "P345", "P2603", "P4947", "P4983", "P4086", "P4087", "P648",
 		"P577", "P580", "P582", "P2437", "P1113", "P2047",
 	}
@@ -46,9 +47,9 @@ var (
 	mangaClasses         = []string{"Q8274", "Q21198342", "Q21202185", "Q747381", "Q104213567"}
 	animeClasses         = []string{"Q1107", "Q20650540", "Q63952888", "Q220898"}
 	comicClasses         = []string{"Q1004", "Q2831984", "Q14406742", "Q725377", "Q838795", "Q1760610", "Q3297186", "Q213369"}
-	cartoonMovieClasses  = []string{"Q202866", "Q29168811"}
+	cartoonMovieClasses  = []string{"Q202866", "Q29168811", "Q17517379"}
 	cartoonSeriesClasses = []string{"Q117467246", "Q581714"}
-	movieClasses         = []string{"Q11424", "Q506240", "Q24862"}
+	movieClasses         = []string{"Q11424", "Q506240", "Q24862", "Q93204", "Q226730"}
 	seriesClasses        = []string{"Q5398426", miniseriesClass, "Q526877"}
 	bookClasses          = []string{"Q7725634", "Q571", "Q8261", "Q47461344", "Q49084", "Q277759", "Q1667921"}
 
@@ -160,6 +161,13 @@ func (s *Sources) byWikidata(ctx context.Context, link domain.SourceLink) (domai
 		}
 	}
 	draft := found.draft(typ)
+	if draft.Title == "" && draft.OriginalTitle == "" {
+		// A rare title may have a name only in its own language.
+		if len(found.values["P1476"]) == 0 {
+			return domain.Draft{}, errNotFound
+		}
+		draft.Title = slices.Min(found.values["P1476"])
+	}
 	if imdb := found.value("P345"); imdb != "" && typ != "book" && typ != "comic" {
 		if path := "/poster/medium/" + imdb + "/img"; s.client.isImage(ctx, s.posters+path) {
 			draft.PosterURL = filmPosters + path
@@ -582,19 +590,21 @@ func (s *Sources) readTexts(ctx context.Context, found *facts) error {
 	return nil
 }
 
-// russianBook adds the Russian name and text to a book of Open Library. A book without them
-// is better than no book, so a silent Wikidata is not an error.
-func (s *Sources) russianBook(ctx context.Context, draft *domain.Draft) {
+// russianBook adds the Russian name and text to a book of Open Library, if Wikidata knows it.
+func (s *Sources) russianBook(ctx context.Context, draft *domain.Draft) error {
 	item, err := s.itemByNumber(ctx, domain.SourceLink{Site: domain.SiteOpenLibraryWork, ID: draft.ExternalID})
 	if err != nil {
-		return
+		return err
 	}
 	found, err := s.facts(ctx, item)
 	if err != nil {
-		return
+		return err
 	}
-	_ = s.readTexts(ctx, &found)
+	if err := s.readTexts(ctx, &found); err != nil {
+		return err
+	}
 	found.describeBook(draft)
+	return nil
 }
 
 func entity(address string) string {

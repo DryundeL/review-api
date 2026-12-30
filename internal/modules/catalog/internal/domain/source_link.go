@@ -66,7 +66,7 @@ var (
 		pattern(SiteOpenLibraryBook, `/books/(OL[0-9]{1,10}M)(?:/.*)?`),
 	}
 	wikidataPages    = []linkPattern{pattern(SiteWikidata, `/wiki/(Q[0-9]{1,10})`)}
-	steamPages       = []linkPattern{pattern(SiteSteam, `/app/([0-9]{1,10})(?:/.*)?`)}
+	steamPages       = []linkPattern{pattern(SiteSteam, `/app/([1-9][0-9]{0,9})(?:/.*)?`)}
 	wikipediaRUPages = []linkPattern{pattern(SiteWikipediaRU, `/wiki/(.+)`)}
 	wikipediaENPages = []linkPattern{pattern(SiteWikipediaEN, `/wiki/(.+)`)}
 )

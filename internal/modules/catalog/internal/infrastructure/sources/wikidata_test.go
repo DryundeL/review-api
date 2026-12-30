@@ -169,17 +169,37 @@ func TestWikidataBooks(t *testing.T) {
 		t.Errorf("fox %+v %+v", fox, fox.Info)
 	}
 
-	// A silent Wikidata leaves the original book.
+	// A book added while a source is silent would stay without its Russian name or authors.
 	answers := savedAnswers(t)
-	silent := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		if raw, ok := answers[r.URL.Path]; ok {
-			_, _ = w.Write(raw)
-			return
+	for name, broken := range map[string]string{"wikidata": "/sparql", "wikipedia": "/w/api.php", "authors": "/authors/"} {
+		silent := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, broken) {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			_, _ = w.Write(answers[answerKey(r, body)])
+		})
+		if _, err := silent.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteOpenLibraryWork, ID: "OL45804W"}); !errors.Is(err, contract.ErrSourceUnavailable) {
+			t.Errorf("silent %s: %v", name, err)
 		}
-		w.WriteHeader(http.StatusBadGateway)
-	})
-	if bare := accepted(t, silent, domain.SiteOpenLibraryWork, "OL45804W"); bare.Title != "Fantastic Mr Fox" || !slices.Equal(bare.Info.Authors, []string{"Roald Dahl"}) {
-		t.Errorf("bare %+v", bare)
+	}
+}
+
+func TestWikidataTitleInAnotherLanguage(t *testing.T) {
+	original := map[string]any{
+		"k": map[string]any{"value": "P1476"}, "v": map[string]any{"value": "Regreso al silencio", "xml:lang": "es"},
+	}
+	s := wikimediaServer(t, func(rows []any) []any { return append(without("title")(rows), original) })
+	if item := accepted(t, s, domain.SiteKinopoisk, "535341"); item.Title != "Regreso al silencio" || item.OriginalTitle != "" {
+		t.Errorf("item %q %q", item.Title, item.OriginalTitle)
+	}
+	nameless := wikimediaServer(t, without("title"))
+	if _, err := nameless.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteKinopoisk, ID: "535341"}); reasonOf(err) != contract.ReasonNotFound {
+		t.Errorf("without a name: %v", err)
+	}
+	if !strings.Contains(factsQuery("Q1"), "wdt:P1476 ") {
+		t.Error("the original title is not asked for")
 	}
 }
 
@@ -333,6 +353,9 @@ func TestKindOfFacts(t *testing.T) {
 		"made together":        {facts{values: map[string][]string{"P31": {"Q5398426"}}, country: []string{"KR", "US"}}, "series"},
 		"no country":           {facts{values: map[string][]string{"P31": {"Q5398426"}}}, "series"},
 		"animated film":        {facts{values: map[string][]string{"P31": {"Q11424", "Q202866"}}, country: []string{"US"}}, "cartoon_movie"},
+		"animated short":       {facts{values: map[string][]string{"P31": {"Q17517379"}}}, "cartoon_movie"},
+		"silent film":          {facts{values: map[string][]string{"P31": {"Q226730"}}}, "movie"},
+		"documentary":          {facts{values: map[string][]string{"P31": {"Q93204"}}}, "movie"},
 		"comic that is a book": {facts{values: map[string][]string{"P31": {"Q7725634", "Q3297186"}}}, "comic"},
 	} {
 		if got, err := tc.facts.kind(); got != tc.want || err != nil {

@@ -56,6 +56,9 @@ func TestLive(t *testing.T) {
 	s.client.http.Transport = rec
 	for _, raw := range []string{
 		"https://www.kinopoisk.ru/film/535341/",
+		"https://www.imdb.com/title/tt0063496/", // named only in Spanish
+		"https://www.imdb.com/title/tt0073099/", // a short cartoon
+		"https://www.imdb.com/title/tt0001724/", // a silent film
 		"https://www.imdb.com/title/tt2861424/",
 		"https://www.imdb.com/title/tt10919420/",
 		"https://www.themoviedb.org/tv/1396",

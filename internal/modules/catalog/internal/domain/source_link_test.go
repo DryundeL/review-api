@@ -57,6 +57,8 @@ func TestParseSourceLinkRefusals(t *testing.T) {
 			"https://www.imdb.com/x/title/tt0133093", "https://www.kinopoisk.ru/film/12345678901/",
 			"https://www.kinopoisk.ru/film/301x/", "https://www.themoviedb.org/person/1",
 			"https://openlibrary.org/authors/OL1A", "https://store.steampowered.com/bundle/232",
+			// The same game under another number would be a duplicate.
+			"https://store.steampowered.com/app/000620/", "https://store.steampowered.com/app/0",
 			"https://ru.wikipedia.org/wiki/", "https://ru.wikipedia.org/wiki/Служебная:Поиск",
 			"https://en.wikipedia.org/wiki/special:Search", "https://ru.wikipedia.org/w/index.php?title=Брат",
 			"https://ru.wikipedia.org/wiki/" + strings.Repeat("%D0%91", 128), "https://ru.wikipedia.org/wiki/a%0Ab",

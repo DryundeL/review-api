@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -58,10 +59,14 @@ func (s *Sources) edition(ctx context.Context, id string) (domain.Draft, error) 
 
 func (s *Sources) work(ctx context.Context, id string) (domain.Draft, error) {
 	draft, err := s.libraryWork(ctx, id)
-	if err == nil {
-		s.russianBook(ctx, &draft)
+	if err != nil {
+		return domain.Draft{}, err
 	}
-	return draft, err
+	// Nobody refreshes a title later, so a silent source is an error, unlike an unknown book.
+	if err := s.russianBook(ctx, &draft); err != nil && !errors.Is(err, errNotFound) {
+		return domain.Draft{}, err
+	}
+	return draft, nil
 }
 
 // libraryWork reads only Open Library.
@@ -83,8 +88,11 @@ func (s *Sources) libraryWork(ctx context.Context, id string) (domain.Draft, err
 		if match == nil {
 			continue
 		}
-		// A book without one of its authors is better than no book.
-		if person, _, err := s.libraryPage(ctx, "/authors/"+match[1], authorKey); err == nil && person.Name != "" {
+		person, _, err := s.libraryPage(ctx, "/authors/"+match[1], authorKey)
+		if err != nil && !errors.Is(err, errNotFound) {
+			return domain.Draft{}, err
+		}
+		if person.Name != "" {
 			info.Authors = append(info.Authors, person.Name)
 		}
 	}

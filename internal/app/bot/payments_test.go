@@ -573,7 +573,16 @@ func TestPaymentCommands(t *testing.T) {
 			parts := []string{"@review_support"}
 			if command == "/terms" {
 				parts = append(parts, "50 Stars", "30", "7")
-				perks := map[string][]string{"ru": {"своя аватарка", "фото в обзорах", "без новых фото"}, "en": {"your own avatar", "photos in reviews", "without new photos"}}
+				perks := map[string][]string{
+					"ru": {
+						"своя аватарка", "фото в обзорах", "без новых фото", "до 8 вариантов", "1, 3 или 7 дней", "до 100 элементов и 20 тиров",
+						"с общим рейтингом", "Битвы и шаблоны остаются", "не увеличить и не скопировать", "Общий рейтинг скрывается до новой оплаты",
+					},
+					"en": {
+						"your own avatar", "photos in reviews", "without new photos", "up to 8 options", "1, 3 or 7 days", "up to 100 items and 20 tiers",
+						"with a common rating", "Battles and templates stay", "not enlarged or copied", "The common rating is hidden until a new payment",
+					},
+				}
 				parts = append(parts, perks[lang]...)
 			}
 			for _, part := range parts {

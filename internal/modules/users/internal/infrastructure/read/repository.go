@@ -49,9 +49,10 @@ func (r *Repository) FindCardByID(ctx context.Context, userID, viewerID uuid.UUI
 			COALESCE(u.last_name, ''),
 			COALESCE(u.language_code, ''),
 			u.is_premium,
-			COALESCE(u.photo_url, ''),
+			COALESCE(user_photo(u), ''),
 			COALESCE(u.email, ''),
- NOT EXISTS (SELECT 1 FROM user_content_preferences p WHERE p.user_id = u.id),
+			EXISTS (SELECT 1 FROM media_images m WHERE m.id = u.avatar_image_id AND m.removed_at IS NULL),
+			NOT EXISTS (SELECT 1 FROM user_content_preferences p WHERE p.user_id = u.id),
 			CASE
 				WHEN EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id) THEN 'following'
 				WHEN EXISTS (SELECT 1 FROM follow_requests WHERE follower_id = $2 AND followee_id = u.id) THEN 'pending'
@@ -81,9 +82,10 @@ func (r *Repository) FindCardByTelegramID(ctx context.Context, telegramID int64,
 			COALESCE(u.last_name, ''),
 			COALESCE(u.language_code, ''),
 			u.is_premium,
-			COALESCE(u.photo_url, ''),
+			COALESCE(user_photo(u), ''),
 			COALESCE(u.email, ''),
- NOT EXISTS (SELECT 1 FROM user_content_preferences p WHERE p.user_id = u.id),
+			EXISTS (SELECT 1 FROM media_images m WHERE m.id = u.avatar_image_id AND m.removed_at IS NULL),
+			NOT EXISTS (SELECT 1 FROM user_content_preferences p WHERE p.user_id = u.id),
 			CASE
 				WHEN EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = u.id) THEN 'following'
 				WHEN EXISTS (SELECT 1 FROM follow_requests WHERE follower_id = $2 AND followee_id = u.id) THEN 'pending'
@@ -114,6 +116,7 @@ func (r *Repository) scanCard(row pgx.Row) (ports.ProfileCard, error) {
 		&card.User.IsPremium,
 		&card.User.PhotoURL,
 		&card.User.Email,
+		&card.HasCustomAvatar,
 		&card.NeedsOnboarding,
 		&card.FollowStatus,
 		&card.IsProfilePrivate,

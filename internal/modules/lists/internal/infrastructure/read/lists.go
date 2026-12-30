@@ -31,7 +31,7 @@ var (
 		from: `
 			SELECT t.id, t.title, COALESCE(t.type_code, 'mixed'), t.format, t.status, t.visibility,
 				t.moderation_hidden_at IS NOT NULL, t.first_published_at, t.updated_at,
-				t.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+				t.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 				COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 				COALESCE((SELECT i.image_url FROM list_template_items i
 					WHERE i.template_id = t.id ORDER BY i.position LIMIT 1), ''),
@@ -49,7 +49,7 @@ var (
 			SELECT r.id, r.title, COALESCE(v.type_code, 'mixed'), v.format, r.status, r.visibility,
 				(r.moderation_hidden_at IS NOT NULL OR t.moderation_hidden_at IS NOT NULL),
 				r.first_published_at, r.updated_at,
-				r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+				r.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 				COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 				COALESCE((SELECT vi.image_url
 					FROM list_result_entries e

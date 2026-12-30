@@ -99,6 +99,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		PublicPrefix:   cfg.App.MediaPublicPrefix,
 		UploadsPerHour: cfg.App.MediaUploadsPerHour,
 	})
+	usersMod.SetAvatarSources(mediaMod, billingMod)
 	reviewsMod := reviews.New(reviews.Dependencies{
 		Pool:                pool,
 		Redis:               rdb,

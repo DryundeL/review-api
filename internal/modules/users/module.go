@@ -22,6 +22,7 @@ import (
 	"review-api/internal/modules/users/internal/infrastructure/write"
 	"review-api/internal/platform/authcode"
 	"review-api/internal/platform/i18n"
+	"review-api/internal/platform/transaction"
 )
 
 type CosmeticsLookup interface {
@@ -44,6 +45,7 @@ type Module struct {
 	getSettings    *query.GetSettingsHandler
 	updateSettings *command.UpdateSettingsHandler
 	email          *command.EmailHandler
+	avatar         *command.AvatarHandler
 	emailRepo      ports.EmailRepository
 	prefs          ports.UserRepository
 	languages      ports.LanguageReader
@@ -62,6 +64,7 @@ func New(deps Dependencies) *Module {
 		getSettings:    query.NewGetSettingsHandler(writeRepo),
 		updateSettings: command.NewUpdateSettingsHandler(writeRepo),
 		email:          command.NewEmailHandler(writeRepo, codes, deps.EmailSender),
+		avatar:         command.NewAvatarHandler(writeRepo, transaction.NewPgxManager(deps.Pool)),
 		emailRepo:      writeRepo,
 		prefs:          writeRepo,
 		languages:      writeRepo,
@@ -165,9 +168,15 @@ func (m *Module) SetCosmetics(c CosmeticsLookup) {
 	m.cosmetics = c
 }
 
+// SetAvatarSources wires uploads and billing, which are created after users.
+func (m *Module) SetAvatarSources(images command.ImageStore, ultimate command.UltimateLookup) {
+	m.avatar.SetSources(images, ultimate)
+}
+
 func (m *Module) RegisterHTTP(g *echo.Group) {
 	handler := usershttp.NewHandler(m.profile, m.getSettings, m.updateSettings, m, m.cosmetics)
 	handler.SetEmailHandler(m.email)
+	handler.SetAvatarHandler(m.avatar)
 	handler.SetContentPreferences(m.content)
 	usershttp.Register(g, handler, m.auth)
 }

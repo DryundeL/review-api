@@ -60,15 +60,14 @@ func (r *Repository) TopAuthors(ctx context.Context, viewerID uuid.UUID, limit i
 	if r == nil || r.pool == nil || limit <= 0 {
 		return nil, contract.ErrInvalid
 	}
-	// Cosmetics are joined to the top rows only, not to every user being counted.
+	// The photo and the cosmetics are looked up for the top rows only, not to every user being counted.
 	const q = `
-		SELECT t.id, t.username, t.first_name, t.photo_url, t.followers_count, t.is_following,
+		SELECT t.id, t.username, t.first_name, COALESCE(user_photo(tu), ''), t.followers_count, t.is_following,
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM (
 			SELECT u.id,
 				COALESCE(u.username, '') AS username,
 				u.first_name,
-				COALESCE(u.photo_url, '') AS photo_url,
 				COUNT(f.follower_id)::bigint AS followers_count,
 				(
 					$1::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
@@ -83,6 +82,7 @@ func (r *Repository) TopAuthors(ctx context.Context, viewerID uuid.UUID, limit i
 			ORDER BY followers_count DESC, COALESCE(u.username, '') ASC, u.id ASC
 			LIMIT $2
 		) t
+		JOIN users tu ON tu.id = t.id
 		LEFT JOIN author_cosmetics ac ON ac.user_id = t.id
 		ORDER BY t.followers_count DESC, t.username ASC, t.id ASC
 	`
@@ -144,7 +144,7 @@ func (r *Repository) SearchUsers(ctx context.Context, q string, viewerID uuid.UU
 		SELECT u.id,
 			COALESCE(u.username, ''),
 			u.first_name,
-			COALESCE(u.photo_url, ''),
+			COALESCE(user_photo(u), ''),
 			(SELECT COUNT(*) FROM follows f WHERE f.followee_id = u.id),
 			(
 				$3::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
@@ -188,7 +188,7 @@ func (r *Repository) SearchReviews(ctx context.Context, q string, limit int) ([]
 	}
 	like := escapeLike(q)
 	const sql = `
-		SELECT r.id, r.title, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT r.id, r.title, r.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			mo.id, mo.title, COALESCE(mo.original_title, ''), mo.type, mo.poster_url,
 			r.rating, r.likes_count, r.views_count, r.comments_count::bigint

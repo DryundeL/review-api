@@ -15,6 +15,8 @@ func Register(g *echo.Group, h *Handler, auth echo.MiddlewareFunc) {
 		}
 	}
 	g.GET("/profile", h.Profile, auth)
+	g.PUT("/profile/avatar", h.PutAvatar, auth)
+	g.DELETE("/profile/avatar", h.DeleteAvatar, auth)
 	g.GET("/profiles/:id", h.PublicProfile, optionalAuth(auth))
 	g.GET("/content-preferences", h.GetContentPreferences, auth)
 	g.PUT("/content-preferences", h.PutContentPreferences, auth)

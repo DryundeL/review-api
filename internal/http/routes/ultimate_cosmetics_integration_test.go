@@ -15,11 +15,13 @@ import (
 
 	authcontract "review-api/internal/modules/auth/contract"
 	battlesmodule "review-api/internal/modules/battles"
+	billingmodule "review-api/internal/modules/billing"
 	catalogmodule "review-api/internal/modules/catalog"
 	feedmodule "review-api/internal/modules/feed"
 	gamificationmodule "review-api/internal/modules/gamification"
 	listsmodule "review-api/internal/modules/lists"
 	mediamodule "review-api/internal/modules/media"
+	notificationsmodule "review-api/internal/modules/notifications"
 	reviewsmodule "review-api/internal/modules/reviews"
 	searchmodule "review-api/internal/modules/search"
 	socialmodule "review-api/internal/modules/social"
@@ -106,7 +108,7 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 	ids := make([]uuid.UUID, 2)
 	for i, name := range []string{"alice", "bob"} {
 		tgID := int64(i + 1)
-		if err := users.EnsureUser(ctx, userscontract.TelegramProfile{TelegramID: tgID, FirstName: "User", Username: name}); err != nil {
+		if err := users.EnsureUser(ctx, userscontract.TelegramProfile{TelegramID: tgID, FirstName: "User", Username: name, PhotoURL: "https://t.me/" + name + ".jpg"}); err != nil {
 			t.Fatal(err)
 		}
 		if ids[i], err = users.UserID(ctx, tgID); err != nil {
@@ -135,6 +137,13 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 		VALUES ($1, 'frame_gold', 'backdrop_stars', 'ultimate_emerald_nameplate', 'badge_manga')`, alice)
 	exec(`INSERT INTO ultimate_payments (provider, payment_id, user_id, amount, currency, paid_at, expires_at)
 		VALUES ('yookassa', 'p1', $1, 9900, 'RUB', now() - interval '30 days', now() + interval '1 day')`, alice)
+	exec(`INSERT INTO notifications (id, user_id, type_name, title, body, actor_id) VALUES (gen_random_uuid(), $1, 'follow', 't', 'b', $2)`, bob, alice)
+	image := func(side int) string {
+		id := uuid.New()
+		exec(`INSERT INTO media_images (id, owner_id, storage_key, content_type, size_bytes, width, height)
+			VALUES ($1::uuid, $2, 'images/' || $1::text || '.webp', 'image/webp', 1000, $3, $3)`, id, alice, side)
+		return id.String()
+	}
 
 	reviews := reviewsmodule.New(reviewsmodule.Dependencies{Pool: pool, Auth: auth, Users: users})
 	catalog := catalogmodule.New(catalogmodule.Dependencies{Pool: pool})
@@ -146,10 +155,12 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 	social := socialmodule.New(socialmodule.Dependencies{Pool: pool, Auth: auth, Users: users})
 	gamification := gamificationmodule.New(gamificationmodule.Dependencies{Pool: pool, Admin: admin, Auth: auth, Users: users, Reviews: reviews})
 	users.SetCosmetics(gamification)
+	users.SetAvatarSources(media, billingmodule.New(billingmodule.Dependencies{Pool: pool}))
+	notifications := notificationsmodule.New(notificationsmodule.Dependencies{Pool: pool, Auth: auth, Users: users, Reviews: reviews})
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
 	SetupAPIRoutes(e, APIModules{Users: users, Reviews: reviews, Catalog: catalog, Lists: lists, Battles: battles,
-		Feed: feed, Search: search, Social: social, Gamification: gamification}, APIOptions{})
+		Feed: feed, Search: search, Social: social, Gamification: gamification, Notifications: notifications}, APIOptions{})
 
 	call := func(method, path, token, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -168,6 +179,8 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 		frame     = "/storage/gamification/frame_gold.webp"
 		nameplate = "/storage/gamification/ultimate_emerald_nameplate.webp"
 		badge     = "/storage/gamification/badge_manga.webp"
+
+		telegramPhoto = "https://t.me/alice.jpg"
 	)
 	cases := []struct {
 		path        string
@@ -175,6 +188,8 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 		noNameplate bool
 		// checked where set: not every author object has a backdrop
 		backdrop string
+		// an actor of a notification has no cosmetics
+		photoOnly bool
 	}{
 		{path: "/feed", authors: 3},
 		{path: "/reviews/" + review.String(), authors: 1},
@@ -197,7 +212,35 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 		{path: "/profiles/" + bob.String() + "/followers", authors: 1},
 		{path: "/profile/follow-requests", authors: 1},
 		{path: "/profiles/" + alice.String(), authors: 1, noNameplate: true},
+		{path: "/notifications", authors: 1, photoOnly: true},
 	}
+	avatar := image(512)
+	avatarURL := "/storage/images/" + avatar + ".webp"
+	own := func(rec *httptest.ResponseRecorder, photo string, custom bool) {
+		t.Helper()
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["photoUrl"] != photo || body["hasCustomAvatar"] != custom {
+			t.Errorf("own profile: photoUrl %v, hasCustomAvatar %v, want %s, %v", body["photoUrl"], body["hasCustomAvatar"], photo, custom)
+		}
+	}
+	own(call("PUT", "/profile/avatar", "alice", `{"imageId":"`+avatar+`"}`, 200), avatarURL, true)
+	for body, status := range map[string]int{
+		`{"imageId":"` + image(513) + `"}`:       422,
+		`{"imageId":"` + uuid.NewString() + `"}`: 422,
+		`{"imageId":"x"}`:                        422,
+		`{"imageId":"` + avatar + `","a":1}`:     400,
+		`[]`:                                     400,
+	} {
+		call("PUT", "/profile/avatar", "alice", body, status)
+	}
+	if rec := call("PUT", "/profile/avatar", "bob", `{"imageId":"`+avatar+`"}`, 403); !strings.Contains(rec.Body.String(), "ULTIMATE_REQUIRED") {
+		t.Errorf("without a subscription: %s", rec.Body.String())
+	}
+	call("PUT", "/profile/avatar", "nobody", `{}`, 401)
+	call("DELETE", "/profile/avatar", "nobody", "", 401)
 	check := func(stage string, active bool) {
 		t.Helper()
 		for _, tc := range cases {
@@ -211,17 +254,24 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 				t.Errorf("%s %s: %d author objects, want %d: %s", stage, tc.path, len(authors), tc.authors, rec.Body.String())
 				continue
 			}
-			want := map[string]any{"avatarFrame": frame, "nameplate": nil, "badge": nil}
+			want := map[string]any{"avatarFrame": frame, "nameplate": nil, "badge": nil, "photoUrl": telegramPhoto}
 			if tc.backdrop != "" {
 				want["backdrop"] = tc.backdrop
 			}
 			if active {
 				want["badge"] = badge
+				want["photoUrl"] = avatarURL
 				if !tc.noNameplate {
 					want["nameplate"] = nameplate
 				}
 			}
+			if tc.photoOnly {
+				want = map[string]any{"photoUrl": want["photoUrl"]}
+			}
 			for _, a := range authors {
+				if _, public := a["hasCustomAvatar"]; public {
+					t.Errorf("%s %s: hasCustomAvatar is shown to others", stage, tc.path)
+				}
 				for key, value := range want {
 					if a[key] != value {
 						t.Errorf("%s %s: %s = %v, want %v", stage, tc.path, key, a[key], value)
@@ -233,6 +283,18 @@ func TestUltimateCosmeticsEverywhere(t *testing.T) {
 	check("active", true)
 	exec(`UPDATE ultimate_payments SET expires_at = now() - interval '25 hours'`)
 	check("expired", false)
+	own(call("GET", "/profile", "alice", "", 200), telegramPhoto, true)
+	exec(`UPDATE ultimate_payments SET expires_at = now() + interval '1 day'`)
+	// A login brings the Telegram photo again, the avatar stays.
+	if err := users.EnsureUser(ctx, userscontract.TelegramProfile{TelegramID: 1, FirstName: "User", Username: "alice", PhotoURL: telegramPhoto}); err != nil {
+		t.Fatal(err)
+	}
+	check("renewed", true)
+	exec(`UPDATE media_images SET removed_at = now() WHERE id = $1`, avatar)
+	own(call("GET", "/profile", "alice", "", 200), telegramPhoto, false)
+	exec(`UPDATE ultimate_payments SET expires_at = now() - interval '25 hours'`)
+	own(call("DELETE", "/profile/avatar", "alice", "", 200), telegramPhoto, false)
+	own(call("DELETE", "/profile/avatar", "alice", "", 200), telegramPhoto, false)
 
 	// The HTTP contract of the shop and the wallet.
 	var shop struct {

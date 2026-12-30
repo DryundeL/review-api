@@ -32,6 +32,7 @@ type Handler struct {
 	settings  *query.GetSettingsHandler
 	update    *command.UpdateSettingsHandler
 	email     *command.EmailHandler
+	avatar    *command.AvatarHandler
 	users     UserResolver
 	cosmetics CosmeticsLookup
 }
@@ -211,6 +212,7 @@ func (h *Handler) optionalViewer(c echo.Context) (uuid.UUID, error) {
 
 type profileResponse struct {
 	NeedsOnboarding  *bool  `json:"needsOnboarding,omitempty"`
+	HasCustomAvatar  *bool  `json:"hasCustomAvatar,omitempty"`
 	FollowStatus     string `json:"followStatus"`
 	IsProfilePrivate bool   `json:"isProfilePrivate"`
 	ID               string `json:"id"`
@@ -268,6 +270,7 @@ func (h *Handler) profileJSON(ctx context.Context, card query.Card, includePriva
 	}
 	if includePrivate {
 		out.NeedsOnboarding = &card.NeedsOnboarding
+		out.HasCustomAvatar = &card.HasCustomAvatar
 		tid := card.User.TelegramID
 		prem := card.User.IsPremium
 		out.TelegramID = &tid

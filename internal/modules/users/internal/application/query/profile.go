@@ -13,6 +13,7 @@ import (
 // Card is the profile payload for HTTP (own or public).
 type Card struct {
 	NeedsOnboarding  bool
+	HasCustomAvatar  bool
 	FollowStatus     string
 	IsProfilePrivate bool
 	User             domain.User
@@ -48,6 +49,7 @@ func (h *GetProfileHandler) Own(ctx context.Context, telegramID int64) (Card, er
 	return Card{
 		User:             card.User,
 		NeedsOnboarding:  card.NeedsOnboarding,
+		HasCustomAvatar:  card.HasCustomAvatar,
 		IsProfilePrivate: card.IsProfilePrivate,
 		FollowStatus:     card.FollowStatus,
 		FollowersCount:   card.FollowersCount,
@@ -73,6 +75,7 @@ func (h *GetProfileHandler) ByID(ctx context.Context, userID, viewerID uuid.UUID
 	return Card{
 		User:             card.User,
 		NeedsOnboarding:  card.NeedsOnboarding,
+		HasCustomAvatar:  card.HasCustomAvatar,
 		IsProfilePrivate: card.IsProfilePrivate,
 		FollowStatus:     card.FollowStatus,
 		FollowersCount:   card.FollowersCount,

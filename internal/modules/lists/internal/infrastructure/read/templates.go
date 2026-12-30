@@ -30,7 +30,7 @@ func (r *Repository) Template(ctx context.Context, id uuid.UUID) (ports.Template
 	const q = `
 		SELECT t.id, t.author_id, COALESCE(t.type_code, 'mixed'), t.format, t.title, t.description, t.status, t.visibility,
 			t.revision, t.first_published_at, t.moderation_hidden_at, t.created_at, t.updated_at,
-			COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+			COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
 		FROM list_templates t
 		JOIN users u ON u.id = t.author_id

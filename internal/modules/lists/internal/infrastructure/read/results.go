@@ -46,9 +46,9 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 	const q = `
 		SELECT r.id, r.author_id, r.template_id, r.version_id, v.format, r.title, r.description, r.status,
 			r.visibility, r.revision, r.first_published_at, r.moderation_hidden_at, r.created_at, r.updated_at,
-			COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+			COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
-			COALESCE(v.type_code, 'mixed'), v.title, v.author_id, COALESCE(tu.username, ''), COALESCE(tu.photo_url, ''),
+			COALESCE(v.type_code, 'mixed'), v.title, v.author_id, COALESCE(tu.username, ''), COALESCE(user_photo(tu), ''),
 			COALESCE(tc.avatar_frame, ''), COALESCE(tc.nameplate, ''), COALESCE(tc.badge, ''),
 			t.moderation_hidden_at IS NOT NULL,
 			t.status = 'published' AND t.visibility = 'public' AND t.deleted_at IS NULL AND t.moderation_hidden_at IS NULL,

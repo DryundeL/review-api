@@ -174,7 +174,7 @@ func (r *Repository) ListInbox(ctx context.Context, userID uuid.UUID, limit, off
 			n.review_id, n.comment_id, n.parent_comment_id, n.result_id, n.battle_id, n.read_at, n.created_at,
 			COALESCE((
 				SELECT jsonb_agg(jsonb_build_object('id', u.id, 'username', COALESCE(u.username, ''),
-					'firstName', u.first_name, 'photoUrl', COALESCE(u.photo_url, '')) ORDER BY a.created_at DESC, a.actor_id)
+					'firstName', u.first_name, 'photoUrl', COALESCE(user_photo(u), '')) ORDER BY a.created_at DESC, a.actor_id)
 				FROM (
 					SELECT n.actor_id, n.created_at WHERE n.total = 1 AND n.actor_id IS NOT NULL
 					UNION ALL

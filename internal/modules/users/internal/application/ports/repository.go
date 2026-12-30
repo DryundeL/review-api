@@ -23,9 +23,17 @@ type EmailRepository interface {
 	FindTelegramIDByEmail(ctx context.Context, email string) (int64, error)
 }
 
+// AvatarRepository keeps the custom avatar; uuid.Nil means none.
+type AvatarRepository interface {
+	// LockAvatar locks the user row and returns the current avatar. Call it inside a TX.
+	LockAvatar(ctx context.Context, userID uuid.UUID) (uuid.UUID, error)
+	SetAvatar(ctx context.Context, userID, imageID uuid.UUID) error
+}
+
 // ProfileCard is a user row plus follow stats for profile screens.
 type ProfileCard struct {
 	NeedsOnboarding  bool
+	HasCustomAvatar  bool
 	FollowStatus     string
 	IsProfilePrivate bool
 	User             domain.User

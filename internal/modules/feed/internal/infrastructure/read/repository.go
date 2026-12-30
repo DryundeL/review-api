@@ -43,7 +43,7 @@ type branch struct {
 var (
 	reviewBranch = branch{
 		selectSQL: `
-		SELECT 'review'::text AS kind, r.id AS item_id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT 'review'::text AS kind, r.id AS item_id, r.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			` + isFollowingSQL("r.author_id") + `,
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			mo.id, mo.title, mo.original_title, mo.type::text, mo.poster_url,
@@ -72,7 +72,7 @@ var (
 	// Cover: the first entry in canonical order (tier order, then position), as in the lists module.
 	listBranch = branch{
 		selectSQL: `
-		SELECT 'list'::text AS kind, lr.id AS item_id, lr.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT 'list'::text AS kind, lr.id AS item_id, lr.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			` + isFollowingSQL("lr.author_id") + `,
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,
@@ -109,7 +109,7 @@ var (
 	// Votes per option are NULL unless the viewer is the author or has voted, as in the battles module.
 	battleBranch = branch{
 		selectSQL: `
-		SELECT 'battle'::text AS kind, b.id AS item_id, b.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT 'battle'::text AS kind, b.id AS item_id, b.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			` + isFollowingSQL("b.author_id") + `,
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text,

@@ -28,7 +28,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 // selectBattle takes the viewer as $1. Options come in the same statement, so the total and
 // the votes per option belong to one snapshot.
 const selectBattle = `
-	SELECT b.id, b.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''), b.question, b.votes_count::bigint,
+	SELECT b.id, b.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''), b.question, b.votes_count::bigint,
 		COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 		b.moderation_hidden_at IS NOT NULL, b.created_at,
 		(SELECT v.option_id FROM battle_votes v WHERE v.battle_id = b.id AND v.user_id = $1),

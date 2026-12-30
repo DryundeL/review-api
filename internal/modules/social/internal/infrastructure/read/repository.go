@@ -40,7 +40,7 @@ func (r *Repository) ListFollowing(ctx context.Context, subjectID, viewerID uuid
 	return r.list(ctx, `
 		SELECT u.id,
 			COALESCE(u.username, ''),
-			COALESCE(u.photo_url, ''),
+			COALESCE(user_photo(u), ''),
 			(
 				$2::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
 				AND EXISTS (
@@ -63,7 +63,7 @@ func (r *Repository) ListFollowers(ctx context.Context, subjectID, viewerID uuid
 	return r.list(ctx, `
 		SELECT u.id,
 			COALESCE(u.username, ''),
-			COALESCE(u.photo_url, ''),
+			COALESCE(user_photo(u), ''),
 			(
 				$2::uuid <> '00000000-0000-0000-0000-000000000000'::uuid
 				AND EXISTS (
@@ -134,7 +134,7 @@ func (r *Repository) FollowStatus(ctx context.Context, subjectID, viewerID uuid.
 }
 
 func (r *Repository) ListRequests(ctx context.Context, ownerID uuid.UUID, limit, offset int) ([]ports.FollowUser, error) {
-	return r.list(ctx, `SELECT u.id,COALESCE(u.username,''),COALESCE(u.photo_url,''),FALSE,f.created_at,
+	return r.list(ctx, `SELECT u.id,COALESCE(u.username,''),COALESCE(user_photo(u),''),FALSE,f.created_at,
  COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
  FROM follow_requests f JOIN users u ON u.id=f.follower_id
  LEFT JOIN author_cosmetics ac ON ac.user_id = u.id

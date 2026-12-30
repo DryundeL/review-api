@@ -45,7 +45,7 @@ func (r *ReviewRepository) Get(ctx context.Context, id, viewerID uuid.UUID) (por
 		return ports.Review{}, contract.ErrNotFound
 	}
 	const query = `
-		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			($2 <> '00000000-0000-0000-0000-000000000000'::uuid
 				AND EXISTS (
 					SELECT 1 FROM follows f
@@ -109,7 +109,7 @@ func (r *ReviewRepository) listByMedia(ctx context.Context, media catalogcontrac
 		order = "r.likes_count DESC, r.created_at DESC, r.id DESC"
 	}
 	return r.list(ctx, `
-		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			`+mediaObjectSelectSQL+`, r.title, r.rating, r.status,
 			`+spoilersExistSQL+`, (FALSE) AS has_unpublished_changes,
@@ -197,7 +197,7 @@ func (r *ReviewRepository) ListByAuthor(ctx context.Context, authorID, viewerID 
 			` + unpublishedChangesSQL
 	}
 	return r.list(ctx, `
-		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(u.photo_url, ''),
+		SELECT r.id, r.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
 			COALESCE(ac.avatar_frame, ''), COALESCE(ac.backdrop, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
 			`+mediaObjectSelectSQL+`, `+content+`,
 			(SELECT COUNT(*) FROM review_votes v WHERE v.review_id = r.id AND v.is_like) AS likes_count,

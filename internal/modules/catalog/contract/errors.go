@@ -27,6 +27,20 @@ const (
 	ReasonAdult        = "adult"
 )
 
+// What keeps a title from being removed.
+const (
+	UsedByReviews   = "reviews"
+	UsedByLibraries = "libraries"
+)
+
+// InUseError: people already use the title.
+type InUseError struct {
+	By    string
+	Count int
+}
+
+func (e InUseError) Error() string { return "media object is used by " + e.By }
+
 // RefuseLink is the refusal of a link for one of the reasons above.
 func RefuseLink(reason string) FieldError {
 	return FieldError{Field: "url", Index: -1, Reason: reason}

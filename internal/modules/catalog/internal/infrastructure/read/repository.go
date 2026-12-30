@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -127,6 +128,43 @@ func (r *Repository) SameName(ctx context.Context, typeCode, title, original str
 	return collect(rows)
 }
 
+func (r *Repository) Added(ctx context.Context, after *ports.AddedCursor, limit int) ([]ports.AddedTitle, error) {
+	if r == nil || r.pool == nil {
+		return nil, contract.ErrInvalid
+	}
+	var at *time.Time
+	var id *uuid.UUID
+	if after != nil {
+		at, id = &after.At, &after.ID
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT c.id, c.title, c.original_title, c.type, c.info, c.genres, c.countries, c.poster_url,
+			c.external_source, c.external_id, c.created_by, c.created_at, COALESCE(u.username, '')
+		FROM catalog_items c
+		JOIN users u ON u.id = c.created_by
+		WHERE $1::timestamptz IS NULL OR (c.created_at, c.id) < ($1, $2::uuid)
+		ORDER BY c.created_at DESC, c.id DESC
+		LIMIT $3
+	`, at, id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list added media objects: %w", err)
+	}
+	defer rows.Close()
+	out := make([]ports.AddedTitle, 0)
+	for rows.Next() {
+		var added ports.AddedTitle
+		if added.MediaObject, err = scanItem(rows, &added.AddedAt, &added.Username); err != nil {
+			return nil, fmt.Errorf("scan added media object: %w", err)
+		}
+		added.AddedBy = *added.CreatedBy
+		out = append(out, added)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list added media objects: %w", err)
+	}
+	return out, nil
+}
+
 func collect(rows pgx.Rows) ([]ports.MediaObject, error) {
 	defer rows.Close()
 	out := make([]ports.MediaObject, 0)
@@ -143,14 +181,15 @@ func collect(rows pgx.Rows) ([]ports.MediaObject, error) {
 	return out, nil
 }
 
-func scanItem(row pgx.Row) (ports.MediaObject, error) {
+// scanItem reads the columns of a work and then the extra ones.
+func scanItem(row pgx.Row, extra ...any) (ports.MediaObject, error) {
 	var item ports.MediaObject
 	var original, poster, source, externalID *string
 	var createdBy *uuid.UUID
-	err := row.Scan(
+	err := row.Scan(append([]any{
 		&item.ID, &item.Title, &original, &item.Type, &item.Info, &item.Genres, &item.Countries, &poster,
 		&source, &externalID, &createdBy,
-	)
+	}, extra...)...)
 	if err != nil {
 		return ports.MediaObject{}, err
 	}

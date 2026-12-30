@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -83,6 +84,50 @@ func (r *Repository) AddedToday(ctx context.Context, userID uuid.UUID) (int, err
 		WHERE created_by = $1 AND created_at > now() - interval '24 hours'
 	`, userID).Scan(&count)
 	return count, err
+}
+
+// DeleteAdded relies on the triggers of the catalog tables: they keep titles with reviews,
+// clean the libraries and take the links out of tier lists and battles.
+func (r *Repository) DeleteAdded(ctx context.Context, key contract.Key, force bool) error {
+	table, ok := infrastructure.Table(key.Type)
+	if !ok {
+		return contract.ErrNotFound
+	}
+	tx, ok := transaction.TxFromContext(ctx)
+	if !ok {
+		return contract.ErrInvalid
+	}
+	var reviews, libraries int
+	// table comes from the constant map, never from input.
+	err := tx.QueryRow(ctx, fmt.Sprintf(`
+		SELECT
+			(SELECT count(*) FROM reviews WHERE reviewable_type = $2 AND reviewable_id = $1),
+			(SELECT count(*) FROM user_completions WHERE reviewable_type = $2 AND reviewable_id = $1)
+		FROM %s
+		WHERE id = $1 AND created_by IS NOT NULL
+		FOR UPDATE
+	`, table), key.ID, key.Type).Scan(&reviews, &libraries)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return contract.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read added media object: %w", err)
+	}
+	if reviews > 0 {
+		return contract.InUseError{By: contract.UsedByReviews, Count: reviews}
+	}
+	if libraries > 0 && !force {
+		return contract.InUseError{By: contract.UsedByLibraries, Count: libraries}
+	}
+	_, err = tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE id = $1`, table), key.ID)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
+		// A review was started after the count.
+		return contract.InUseError{By: contract.UsedByReviews, Count: 1}
+	}
+	if err != nil {
+		return fmt.Errorf("delete media object: %w", err)
+	}
+	return nil
 }
 
 // nonNil keeps an empty list from being written as NULL into a NOT NULL array column.

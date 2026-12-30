@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -93,4 +94,29 @@ type Lookup struct {
 	Existing  *MediaObject
 	Candidate *domain.MediaObject
 	Similar   []MediaObject
+}
+
+// AddedTitle is a title added by a person, as the owner sees it.
+type AddedTitle struct {
+	MediaObject
+	AddedBy  uuid.UUID
+	Username string // empty when the person has none
+	AddedAt  time.Time
+}
+
+// AddedCursor is the last title of the previous page.
+type AddedCursor struct {
+	At time.Time
+	ID uuid.UUID
+}
+
+type AddedReader interface {
+	// Added lists the newest first; after is nil for the first page.
+	Added(ctx context.Context, after *AddedCursor, limit int) ([]AddedTitle, error)
+}
+
+type AddedRemover interface {
+	// DeleteAdded removes a title added by a person. It fails with contract.ErrNotFound for any
+	// other and with contract.InUseError when people use it.
+	DeleteAdded(ctx context.Context, key contract.Key, force bool) error
 }

@@ -60,6 +60,7 @@ type Module struct {
 	detail      *query.GetMediaObjectDetailHandler
 	search      *query.SearchMediaObjectsHandler
 	links       *cataloghttp.LinkHandler
+	added       *cataloghttp.AddedHandler
 	admin       echo.MiddlewareFunc
 	auth        echo.MiddlewareFunc
 }
@@ -88,6 +89,7 @@ func New(deps Dependencies) *Module {
 	return &Module{
 		importBatch: command.NewImportMediaObjectsHandler(writer, tx, types, publisher),
 		links:       cataloghttp.NewLinkHandler(add, deps.Users),
+		added:       cataloghttp.NewAddedHandler(query.NewAddedTitlesHandler(reader), command.NewDeleteAddedHandler(writer, tx)),
 		auth:        deps.Auth,
 		get:         get,
 		detail:      query.NewGetMediaObjectDetailHandler(get, deps.Ratings),
@@ -122,4 +124,5 @@ func (m *Module) MediaObjectRef(ctx context.Context, key contract.Key) (contract
 func (m *Module) RegisterHTTP(g *echo.Group) {
 	cataloghttp.Register(g, cataloghttp.NewHandler(m.importBatch, m.detail, m.search), m.admin)
 	cataloghttp.RegisterLinks(g, m.links, m.auth)
+	cataloghttp.RegisterAdded(g, m.added, m.admin)
 }

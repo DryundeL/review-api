@@ -229,7 +229,6 @@ type itemJSON struct {
 	PosterURL      string      `json:"posterUrl,omitempty"`
 	ExternalSource string      `json:"externalSource,omitempty"`
 	ExternalID     string      `json:"externalId,omitempty"`
-	CreatedBy      *string     `json:"createdBy,omitempty"`
 }
 
 // detailJSON is a work on its detail page: averageRating is null when ratingsCount is 0.
@@ -273,10 +272,6 @@ func itemResponse(item ports.MediaObject, locale i18n.Locale) itemJSON {
 	if len(item.Genres) > 0 {
 		out.Info.Genre = item.Genres[0]
 	}
-	if item.CreatedBy != nil {
-		s := item.CreatedBy.String()
-		out.CreatedBy = &s
-	}
 	return out
 }
 
@@ -319,6 +314,7 @@ func invalid(field string, index int) error {
 
 func mapError(err error) error {
 	var field contract.FieldError
+	var used contract.InUseError
 	switch {
 	case errors.Is(err, contract.ErrSourceUnavailable):
 		return httperr.New(http.StatusServiceUnavailable, "SOURCE_UNAVAILABLE", "the source does not answer")
@@ -326,6 +322,14 @@ func mapError(err error) error {
 		return httperr.New(http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
 	case errors.Is(err, contract.ErrTitlesLimit):
 		return httperr.New(http.StatusTooManyRequests, "TITLES_LIMIT", "too many added titles")
+	case errors.As(err, &used):
+		code := "HAS_REVIEWS"
+		if used.By == contract.UsedByLibraries {
+			code = "IN_LIBRARIES"
+		}
+		return &httperr.Error{
+			Status: http.StatusConflict, Code: code, Message: used.Error(), Details: map[string]any{"count": used.Count},
+		}
 	case errors.As(err, &field) && field.Reason != "":
 		return &httperr.Error{
 			Status: http.StatusUnprocessableEntity, Code: "VALIDATION_ERROR", Message: "invalid input",

@@ -32,6 +32,15 @@ func RegisterLinks(g *echo.Group, h *LinkHandler, auth echo.MiddlewareFunc) {
 	g.POST("/media-objects", h.Add, auth, limit)
 }
 
+// RegisterAdded adds the owner's routes over the titles people added.
+func RegisterAdded(g *echo.Group, h *AddedHandler, admin echo.MiddlewareFunc) {
+	if admin == nil {
+		admin = denyUnauthorized
+	}
+	g.GET("/admin/media-objects/added", h.List, admin)
+	g.DELETE("/admin/media-objects/:type/:id", h.Delete, admin)
+}
+
 func denyUnauthorized(echo.HandlerFunc) echo.HandlerFunc {
 	return func(echo.Context) error {
 		return httperr.Unauthorized("unauthorized")

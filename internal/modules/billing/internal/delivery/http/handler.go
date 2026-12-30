@@ -55,7 +55,15 @@ type linkResponse struct {
 	URL string `json:"url"`
 }
 
+// Status answers a guest with the offer alone: the prices and the support.
 func (h *Handler) Status(c echo.Context) error {
+	out := statusResponse{PriceStars: contract.PriceStars, SupportURL: "https://t.me/" + h.d.SupportUsername}
+	if h.d.Checkout != nil {
+		out.CardPrice = &priceResponse{Amount: contract.PriceCard, Currency: contract.CurrencyRUB}
+	}
+	if _, err := authcontract.IdentityFromContext(c.Request().Context()); err != nil {
+		return c.JSON(http.StatusOK, out)
+	}
 	userID, err := h.requireUser(c)
 	if err != nil {
 		return err
@@ -64,12 +72,7 @@ func (h *Handler) Status(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	out := statusResponse{
-		Active: access.Active, PriceStars: contract.PriceStars, SupportURL: "https://t.me/" + h.d.SupportUsername,
-	}
-	if h.d.Checkout != nil {
-		out.CardPrice = &priceResponse{Amount: contract.PriceCard, Currency: contract.CurrencyRUB}
-	}
+	out.Active = access.Active
 	if access.PaidUntil != nil {
 		out.PaidUntil = new(access.PaidUntil.UTC().Format(time.RFC3339))
 		out.Provider = &access.Provider

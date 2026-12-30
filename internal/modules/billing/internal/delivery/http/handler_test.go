@@ -195,13 +195,25 @@ const (
 func TestBillingNeedsUser(t *testing.T) {
 	t.Parallel()
 	s := newServer(t, nil)
-	wantError(t, s.do(http.MethodGet, statusPath, false), http.StatusUnauthorized, "UNAUTHORIZED")
 	wantError(t, s.do(http.MethodPost, invoicePath, false), http.StatusUnauthorized, "UNAUTHORIZED")
 
 	gone := newServer(t, &fakeUsers{err: contract.ErrNotFound})
 	wantError(t, gone.do(http.MethodGet, statusPath, true), http.StatusUnauthorized, "UNAUTHORIZED")
 	broken := newServer(t, &fakeUsers{err: errors.New("db down")})
 	wantError(t, broken.do(http.MethodGet, statusPath, true), http.StatusInternalServerError, "INTERNAL")
+}
+
+func TestGuestSeesOnlyTheOffer(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, &fakeUsers{err: errors.New("a guest is looked up")})
+	until := time.Now().Add(time.Hour)
+	s.payments.access = ports.Access{Active: true, Provider: contract.ProviderStars, PaidUntil: &until}
+	rec := s.do(http.MethodGet, statusPath, false)
+	want := `{"active":false,"paidUntil":null,"priceStars":50,"cardPrice":{"amount":9900,"currency":"RUB"},` +
+		`"provider":null,"supportUrl":"https://t.me/review_support"}`
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestUltimateStatus(t *testing.T) {

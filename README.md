@@ -76,7 +76,7 @@ go run ./cmd/bot
 
 Доступ активен, пока есть невозвращённый платёж, и ещё сутки после конца периода: продление от Telegram может задержаться. Купить за Stars можно, когда оплаченных дней не осталось; картой — когда их не больше 3 и нет действующей оплаты Stars. На оба способа вместе — 10 ссылок в час на пользователя, без Redis ответ 503.
 
-- `GET /v1/billing/ultimate` — Bearer; `active`, `paidUntil`, `priceStars`, `cardPrice` (`{ "amount": 9900, "currency": "RUB" }`, сумма в копейках; `null` без ЮKassa), `provider`, `supportUrl`
+- `GET /v1/billing/ultimate` — Bearer необязателен: гость получает только цены и `supportUrl`; `active`, `paidUntil`, `priceStars`, `cardPrice` (`{ "amount": 9900, "currency": "RUB" }`, сумма в копейках; `null` без ЮKassa), `provider`, `supportUrl`
 - `POST /v1/billing/ultimate/invoice` — Bearer, в ответе `url` счёта в Telegram; 409 `ALREADY_ACTIVE`, если покупать рано
 - `POST /v1/billing/ultimate/checkout` — Bearer, в ответе `url` страницы ЮKassa; те же ошибки
 - `POST /v1/billing/webhooks/yookassa` — уведомления ЮKassa. Они не подписаны, поэтому из тела берётся только id, а сам платёж читается из API ЮKassa. Снаружи адрес — `https://<домен сайта>/api/v1/billing/webhooks/yookassa`

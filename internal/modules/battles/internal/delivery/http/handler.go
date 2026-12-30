@@ -60,7 +60,7 @@ func (h *Handler) Create(c echo.Context) error {
 	if err != nil {
 		return mapError(err)
 	}
-	id, err := h.d.Create.Handle(c.Request().Context(), userID, body.Question, options)
+	id, err := h.d.Create.Handle(c.Request().Context(), userID, body.Question, options, body.DurationDays)
 	if err != nil {
 		return mapError(err)
 	}
@@ -312,6 +312,8 @@ func mapError(err error) error {
 		return notFound()
 	case errors.Is(err, contract.ErrAlreadyReported):
 		return httperr.New(http.StatusConflict, "ALREADY_REPORTED", "already reported")
+	case errors.Is(err, contract.ErrEnded):
+		return httperr.New(http.StatusConflict, "BATTLE_ENDED", "the battle has ended")
 	case errors.Is(err, contract.ErrConflict):
 		return httperr.New(http.StatusConflict, "CONFLICT", "not allowed in the current state")
 	case errors.Is(err, contract.ErrForbidden):

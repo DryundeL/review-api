@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -54,7 +55,7 @@ var (
 			(SELECT v.is_like FROM review_votes v WHERE v.review_id = r.id AND v.user_id = {viewer}),
 			r.created_at AS sort_t,
 			NULL::text, NULL::text, NULL::text, NULL::text,
-			NULL::bigint, NULL::uuid, NULL::jsonb,
+			NULL::bigint, NULL::uuid, NULL::jsonb, NULL::timestamptz, FALSE,
 			{sortv} AS sort_v
 		FROM reviews r
 		INNER JOIN catalog_items mo ON mo.type = r.reviewable_type AND mo.id = r.reviewable_id
@@ -88,7 +89,7 @@ var (
 				WHERE e.result_id = lr.id
 				ORDER BY vt.position NULLS FIRST, e.position LIMIT 1), ''),
 			lv.title,
-			NULL::bigint, NULL::uuid, NULL::jsonb,
+			NULL::bigint, NULL::uuid, NULL::jsonb, NULL::timestamptz, FALSE,
 			{sortv} AS sort_v
 		FROM list_results lr
 		INNER JOIN list_template_versions lv ON lv.id = lr.version_id
@@ -106,7 +107,8 @@ var (
 		likes:   "lr.likes_count",
 		id:      "lr.id",
 	}
-	// Votes per option are NULL unless the viewer is the author or has voted, as in the battles module.
+	// Votes per option are NULL unless the battle has ended or the viewer is the author or has voted,
+	// as in the battles module.
 	battleBranch = branch{
 		selectSQL: `
 		SELECT 'battle'::text AS kind, b.id AS item_id, b.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
@@ -122,9 +124,10 @@ var (
 			bv.option_id,
 			(SELECT jsonb_agg(jsonb_build_object('id', o.id, 'title', o.title, 'imageUrl', o.image_url,
 					'type', o.media_object_type, 'workId', o.media_object_id,
-					'votes', CASE WHEN bv.option_id IS NOT NULL OR b.author_id = {viewer} THEN o.votes_count END)
+					'votes', CASE WHEN bv.option_id IS NOT NULL OR b.author_id = {viewer} OR b.ends_at <= NOW() THEN o.votes_count END)
 					ORDER BY o.position)
 				FROM battle_options o WHERE o.battle_id = b.id),
+			b.ends_at, COALESCE(b.ends_at <= NOW(), FALSE),
 			{sortv} AS sort_v
 		FROM battles b
 		INNER JOIN users u ON u.id = b.author_id
@@ -277,6 +280,8 @@ func scanItem(row interface {
 		votes                               *int64
 		viewerOption                        *uuid.UUID
 		options                             []battleOptionRow
+		endsAt                              *time.Time
+		ended                               bool
 		sortV                               int64
 	)
 	err := row.Scan(
@@ -289,7 +294,7 @@ func scanItem(row interface {
 		&item.ViewerIsLike,
 		&item.CreatedAt,
 		&typeCode, &format, &cover, &tpl,
-		&votes, &viewerOption, &options,
+		&votes, &viewerOption, &options, &endsAt, &ended,
 		&sortV,
 	)
 	if err != nil {
@@ -304,7 +309,9 @@ func scanItem(row interface {
 	}
 	item.List = ports.ListRef{TypeCode: deref(typeCode), Format: deref(format), CoverURL: deref(cover), TemplateTitle: deref(tpl)}
 	if votes != nil {
-		item.Battle = ports.BattleRef{VotesCount: *votes, ViewerOptionID: viewerOption, Options: battleOptions(options)}
+		item.Battle = ports.BattleRef{
+			VotesCount: *votes, ViewerOptionID: viewerOption, Options: battleOptions(options), EndsAt: endsAt, Ended: ended,
+		}
 	}
 	return item, nil
 }

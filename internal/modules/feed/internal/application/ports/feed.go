@@ -61,7 +61,7 @@ type ListRef struct {
 }
 
 // BattleOption is one answer of a battle. VotesCount is nil unless the viewer may see the results:
-// the author and users who voted.
+// the author and users who voted, and everyone once the battle has ended.
 type BattleOption struct {
 	ID              uuid.UUID
 	Title           string
@@ -76,6 +76,8 @@ type BattleRef struct {
 	VotesCount     int64
 	ViewerOptionID *uuid.UUID
 	Options        []BattleOption
+	EndsAt         *time.Time
+	Ended          bool
 }
 
 // Item is one feed entry: a published review (list shape, no blocks), a public list result or a battle.

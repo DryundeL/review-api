@@ -7,8 +7,8 @@ import (
 	"review-api/internal/http/httperr"
 )
 
-// maxWriteBodyBytes caps JSON writes: a question and four options fit well below it.
-const maxWriteBodyBytes = "16K"
+// maxWriteBodyBytes caps JSON writes: a question and eight options fit well below it.
+const maxWriteBodyBytes = "32K"
 
 func Register(g *echo.Group, h *Handler, admin, auth, profileAccess echo.MiddlewareFunc) {
 	if auth == nil {

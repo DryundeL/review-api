@@ -31,24 +31,37 @@ type CreateHandler struct {
 	repo      ports.Writer
 	catalog   ports.Catalog
 	images    ports.Images
+	ultimate  ports.Ultimate // nil: everyone is an ordinary author
 	publisher ports.Publisher
 	tx        transaction.Manager
 }
 
 func NewCreateHandler(
-	repo ports.Writer, catalog ports.Catalog, images ports.Images, publisher ports.Publisher, tx transaction.Manager,
+	repo ports.Writer, catalog ports.Catalog, images ports.Images, ultimate ports.Ultimate, publisher ports.Publisher, tx transaction.Manager,
 ) *CreateHandler {
-	return &CreateHandler{repo: repo, catalog: catalog, images: images, publisher: publisher, tx: tx}
+	return &CreateHandler{repo: repo, catalog: catalog, images: images, ultimate: ultimate, publisher: publisher, tx: tx}
 }
 
 // Handle publishes a battle and returns its id. Images are attached in the same transaction,
-// so a rejected battle leaves the uploads unattached.
-func (h *CreateHandler) Handle(ctx context.Context, authorID uuid.UUID, question string, in []OptionInput) (uuid.UUID, error) {
+// so a rejected battle leaves the uploads unattached. A nil durationDays means no end.
+func (h *CreateHandler) Handle(
+	ctx context.Context, authorID uuid.UUID, question string, in []OptionInput, durationDays *int,
+) (uuid.UUID, error) {
 	if h == nil || h.repo == nil || h.catalog == nil || h.images == nil || h.publisher == nil || h.tx == nil || authorID == uuid.Nil {
 		return uuid.Nil, contract.ErrInvalid
 	}
 	// Bound the input before any lookup; the domain repeats the check.
 	if err := domain.CheckOptionCount(len(in)); err != nil {
+		return uuid.Nil, err
+	}
+	days := 0
+	if durationDays != nil {
+		days = *durationDays
+		if err := domain.CheckDuration(days); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	if err := h.checkUltimate(ctx, authorID, len(in), days); err != nil {
 		return uuid.Nil, err
 	}
 	options := make([]domain.Option, 0, len(in))
@@ -76,7 +89,7 @@ func (h *CreateHandler) Handle(ctx context.Context, authorID uuid.UUID, question
 				return err
 			}
 		}
-		b, err := domain.New(id, authorID, question, options, now)
+		b, err := domain.New(id, authorID, question, options, days, now)
 		if err != nil {
 			return err
 		}
@@ -91,6 +104,26 @@ func (h *CreateHandler) Handle(ctx context.Context, authorID uuid.UUID, question
 		return uuid.Nil, fmt.Errorf("create battle: %w", err)
 	}
 	return id, nil
+}
+
+// checkUltimate asks for the subscription only when the battle needs it.
+func (h *CreateHandler) checkUltimate(ctx context.Context, authorID uuid.UUID, options, days int) error {
+	if options <= domain.FreeOptions && days == 0 {
+		return nil
+	}
+	if h.ultimate != nil {
+		active, err := h.ultimate.IsUltimate(ctx, authorID)
+		if err != nil {
+			return fmt.Errorf("ultimate lookup: %w", err)
+		}
+		if active {
+			return nil
+		}
+	}
+	if options > domain.FreeOptions {
+		return contract.Field("options", contract.ReasonUltimateRequired)
+	}
+	return contract.Field("durationDays", contract.ReasonUltimateRequired)
 }
 
 // option copies title and poster of a catalog work, unless the author gave their own title.

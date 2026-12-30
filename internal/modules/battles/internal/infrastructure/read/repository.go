@@ -30,7 +30,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 const selectBattle = `
 	SELECT b.id, b.author_id, COALESCE(u.username, ''), COALESCE(user_photo(u), ''), b.question, b.votes_count::bigint,
 		COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
-		b.moderation_hidden_at IS NOT NULL, b.created_at,
+		b.moderation_hidden_at IS NOT NULL, b.created_at, b.ends_at, COALESCE(b.ends_at <= NOW(), FALSE),
 		(SELECT v.option_id FROM battle_votes v WHERE v.battle_id = b.id AND v.user_id = $1),
 		(SELECT jsonb_agg(jsonb_build_object('id', o.id, 'title', o.title, 'imageUrl', o.image_url,
 				'type', o.media_object_type, 'workId', o.media_object_id, 'votes', o.votes_count) ORDER BY o.position)
@@ -108,7 +108,7 @@ type optionRow struct {
 	Votes    int64      `json:"votes"`
 }
 
-// scanBattle drops votes per option unless the viewer is the author or has voted.
+// scanBattle drops votes per option unless the battle has ended or the viewer is the author or has voted.
 // The feed module applies the same rule in its own query.
 func scanBattle(viewerID uuid.UUID) pgx.RowToFunc[ports.BattleView] {
 	return func(row pgx.CollectableRow) (ports.BattleView, error) {
@@ -116,7 +116,7 @@ func scanBattle(viewerID uuid.UUID) pgx.RowToFunc[ports.BattleView] {
 		var raw []byte
 		if err := row.Scan(&v.ID, &v.Author.ID, &v.Author.Username, &v.Author.PhotoURL, &v.Question, &v.VotesCount,
 			&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge,
-			&v.Hidden, &v.CreatedAt, &v.ViewerOptionID, &raw); err != nil {
+			&v.Hidden, &v.CreatedAt, &v.EndsAt, &v.Ended, &v.ViewerOptionID, &raw); err != nil {
 			return v, err
 		}
 		var options []optionRow
@@ -125,7 +125,7 @@ func scanBattle(viewerID uuid.UUID) pgx.RowToFunc[ports.BattleView] {
 				return v, fmt.Errorf("decode battle options: %w", err)
 			}
 		}
-		showVotes := v.ViewerOptionID != nil || v.Author.ID == viewerID
+		showVotes := v.Ended || v.ViewerOptionID != nil || v.Author.ID == viewerID
 		v.Options = make([]ports.OptionView, 0, len(options))
 		for _, o := range options {
 			view := ports.OptionView{Option: domain.Option{ID: o.ID, Title: o.Title, ImageURL: o.ImageURL}}

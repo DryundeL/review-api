@@ -1,4 +1,4 @@
-// Package domain holds the rules of battles: one question with 2-4 illustrated options.
+// Package domain holds the rules of battles: one question with 2-8 illustrated options.
 package domain
 
 import (
@@ -17,7 +17,9 @@ const (
 	// MaxTextLen bounds the question and option titles, in Unicode code points after trimming.
 	MaxTextLen = 150
 	MinOptions = 2
-	MaxOptions = 4
+	MaxOptions = 8
+	// FreeOptions is the limit without the paid subscription.
+	FreeOptions = 4
 	// MaxImageBytes caps an uploaded option image; the media module itself accepts larger files.
 	MaxImageBytes = 100 * 1024
 )
@@ -38,9 +40,11 @@ type Battle struct {
 	Question  string
 	Options   []Option
 	CreatedAt time.Time
+	EndsAt    *time.Time // nil: the battle has no end
 }
 
-func New(id, authorID uuid.UUID, question string, options []Option, now time.Time) (Battle, error) {
+// New takes durationDays 0 for a battle without an end.
+func New(id, authorID uuid.UUID, question string, options []Option, durationDays int, now time.Time) (Battle, error) {
 	if id == uuid.Nil || authorID == uuid.Nil {
 		return Battle{}, contract.ErrInvalid
 	}
@@ -68,7 +72,25 @@ func New(id, authorID uuid.UUID, question string, options []Option, now time.Tim
 		}
 		clean = append(clean, o)
 	}
-	return Battle{ID: id, AuthorID: authorID, Question: question, Options: clean, CreatedAt: now.UTC()}, nil
+	b := Battle{ID: id, AuthorID: authorID, Question: question, Options: clean, CreatedAt: now.UTC()}
+	if durationDays != 0 {
+		if err := CheckDuration(durationDays); err != nil {
+			return Battle{}, err
+		}
+		endsAt := b.CreatedAt.Add(time.Duration(durationDays) * 24 * time.Hour)
+		b.EndsAt = &endsAt
+	}
+	return b, nil
+}
+
+// CheckDuration accepts the lengths of a battle offered to authors.
+func CheckDuration(days int) error {
+	switch days {
+	case 1, 3, 7:
+		return nil
+	default:
+		return contract.Field("durationDays", contract.ReasonInvalid)
+	}
 }
 
 func CheckOptionCount(n int) error {

@@ -50,6 +50,9 @@ type ReportReasons interface {
 	RequireActiveReportReason(ctx context.Context, code string) error
 }
 
+// UltimateLookup is the billing module.
+type UltimateLookup = ports.Ultimate
+
 type Dependencies struct {
 	Pool    *pgxpool.Pool
 	Redis   *redis.Client
@@ -59,6 +62,8 @@ type Dependencies struct {
 	Catalog CatalogLookup
 	Images  ImageAttacher
 	Reviews ReportReasons
+	// Ultimate lifts the free limits of authors with the subscription.
+	Ultimate UltimateLookup
 }
 
 type Module struct {
@@ -75,7 +80,7 @@ func New(deps Dependencies) *Module {
 	pub := outboxpub.New(outbox.NewStore(deps.Pool))
 	return &Module{
 		handler: battleshttp.NewHandler(battleshttp.Deps{
-			Create:        command.NewCreateHandler(writer, catalogAdapter{deps.Catalog}, imagesAdapter{deps.Images}, pub, tx),
+			Create:        command.NewCreateHandler(writer, catalogAdapter{deps.Catalog}, imagesAdapter{deps.Images}, deps.Ultimate, pub, tx),
 			Vote:          command.NewVoteHandler(writer, pub, tx),
 			Delete:        command.NewDeleteHandler(writer),
 			Reports:       command.NewReportHandler(reader, writer, reasonsAdapter{deps.Reviews}),

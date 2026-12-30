@@ -180,14 +180,15 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 			Reviews: reviewsMod,
 		}),
 		Battles: battles.New(battles.Dependencies{
-			Pool:    pool,
-			Redis:   rdb,
-			Auth:    authMod.Middlewares.Bearer,
-			Admin:   admin,
-			Users:   usersMod,
-			Catalog: catalogMod,
-			Images:  mediaMod,
-			Reviews: reviewsMod,
+			Pool:     pool,
+			Redis:    rdb,
+			Auth:     authMod.Middlewares.Bearer,
+			Admin:    admin,
+			Users:    usersMod,
+			Catalog:  catalogMod,
+			Images:   mediaMod,
+			Reviews:  reviewsMod,
+			Ultimate: billingMod,
 		}),
 	}
 }

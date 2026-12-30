@@ -21,7 +21,7 @@ type Writer interface {
 	// LockOpen locks a battle that is neither deleted nor hidden; contract.ErrNotFound otherwise.
 	LockOpen(ctx context.Context, id uuid.UUID) (authorID uuid.UUID, err error)
 	// SetVote stores or moves the user's vote and adjusts the counters. It requires LockOpen.
-	// first reports that the user had no vote in this battle before.
+	// first reports that the user had no vote in this battle before; contract.ErrEnded after the end.
 	SetVote(ctx context.Context, battleID, userID, optionID uuid.UUID) (first bool, err error)
 	// SoftDelete deletes the author's battle; contract.ErrNotFound if it is missing or foreign.
 	SoftDelete(ctx context.Context, id, authorID uuid.UUID) error
@@ -60,6 +60,11 @@ type Images interface {
 	Attach(ctx context.Context, ownerID, id uuid.UUID) (Image, error)
 }
 
+// Ultimate tells whether a user has the paid subscription.
+type Ultimate interface {
+	IsUltimate(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
 type ReportReasons interface {
 	RequireActive(ctx context.Context, code string) error
 }
@@ -89,6 +94,8 @@ type BattleView struct {
 	Hidden         bool // hidden by a moderator; only the author ever gets such a battle
 	Options        []OptionView
 	CreatedAt      time.Time
+	EndsAt         *time.Time
+	Ended          bool // by the clock of the database
 }
 
 type PageCursor struct {

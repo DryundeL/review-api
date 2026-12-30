@@ -53,8 +53,8 @@ func (r *Repository) Insert(ctx context.Context, b domain.Battle) error {
 		return contract.ErrInvalid
 	}
 	batch := &pgx.Batch{}
-	batch.Queue(`INSERT INTO battles (id, author_id, question, created_at) VALUES ($1, $2, $3, $4)`,
-		b.ID, b.AuthorID, b.Question, b.CreatedAt)
+	batch.Queue(`INSERT INTO battles (id, author_id, question, created_at, ends_at) VALUES ($1, $2, $3, $4, $5)`,
+		b.ID, b.AuthorID, b.Question, b.CreatedAt, b.EndsAt)
 	for i, o := range b.Options {
 		var workType *string
 		var workID *uuid.UUID
@@ -93,15 +93,21 @@ func (r *Repository) LockOpen(ctx context.Context, id uuid.UUID) (uuid.UUID, err
 
 // SetVote relies on the exclusive lock of LockOpen: votes in one battle are serialized,
 // so the previous vote read here cannot change before the counters are adjusted.
+// The end is checked here and not in LockOpen: a clock read by the locking statement may be
+// older than the wait for the lock.
 func (r *Repository) SetVote(ctx context.Context, battleID, userID, optionID uuid.UUID) (bool, error) {
-	var known bool
+	var ended, known bool
 	var previous *uuid.UUID
 	err := r.queryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM battle_options WHERE battle_id = $1 AND id = $3),
+		SELECT (SELECT COALESCE(ends_at <= clock_timestamp(), FALSE) FROM battles WHERE id = $1),
+			EXISTS (SELECT 1 FROM battle_options WHERE battle_id = $1 AND id = $3),
 			(SELECT option_id FROM battle_votes WHERE battle_id = $1 AND user_id = $2)`,
-		battleID, userID, optionID).Scan(&known, &previous)
+		battleID, userID, optionID).Scan(&ended, &known, &previous)
 	if err != nil {
 		return false, fmt.Errorf("read battle vote: %w", err)
+	}
+	if ended {
+		return false, contract.ErrEnded
 	}
 	if !known {
 		return false, contract.Field("optionId", contract.ReasonInvalid)

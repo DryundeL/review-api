@@ -16,6 +16,8 @@ import (
 type createBody struct {
 	Question string       `json:"question"`
 	Options  []optionBody `json:"options"`
+	// DurationDays is 1, 3 or 7; absent for a battle without an end.
+	DurationDays *int `json:"durationDays"`
 }
 
 // optionBody links a catalog work by mediaObjectType and mediaObjectId: both or neither.
@@ -93,6 +95,8 @@ type battleJSON struct {
 	Options        []optionJSON `json:"options"`
 	Moderation     string       `json:"moderation,omitempty"`
 	CreatedAt      string       `json:"createdAt"`
+	EndsAt         string       `json:"endsAt,omitempty"`
+	Ended          bool         `json:"ended"`
 }
 
 type pageJSON struct {
@@ -127,7 +131,7 @@ func timeJSON(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 func battleResponse(v ports.BattleView) battleJSON {
 	out := battleJSON{
-		ID: v.ID.String(), Question: v.Question, VotesCount: v.VotesCount, CreatedAt: timeJSON(v.CreatedAt),
+		ID: v.ID.String(), Question: v.Question, VotesCount: v.VotesCount, CreatedAt: timeJSON(v.CreatedAt), Ended: v.Ended,
 		Author: authorJSON{
 			ID: v.Author.ID.String(), Username: v.Author.Username, PhotoURL: v.Author.PhotoURL,
 			AvatarFrame: gamificationcontract.CosmeticURL(v.Author.AvatarFrame),
@@ -138,6 +142,9 @@ func battleResponse(v ports.BattleView) battleJSON {
 	}
 	if v.ViewerOptionID != nil {
 		out.ViewerOptionID = v.ViewerOptionID.String()
+	}
+	if v.EndsAt != nil {
+		out.EndsAt = timeJSON(*v.EndsAt)
 	}
 	if v.Hidden {
 		out.Moderation = "hidden"

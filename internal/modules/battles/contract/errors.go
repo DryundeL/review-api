@@ -16,6 +16,8 @@ var (
 	ErrAlreadyReported = errors.New("already reported")
 	// ErrQuotaExceeded: the author reached the daily limit of battles.
 	ErrQuotaExceeded = errors.New("quota exceeded")
+	// ErrEnded: the battle no longer takes votes.
+	ErrEnded = errors.New("battle ended")
 )
 
 // Stable reasons for FieldError. They are part of the API contract.
@@ -27,6 +29,8 @@ const (
 	ReasonTooLarge  = "too_large"
 	ReasonDuplicate = "duplicate"
 	ReasonInvalid   = "invalid"
+	// ReasonUltimateRequired: the value is allowed only with the paid subscription.
+	ReasonUltimateRequired = "ultimate_required"
 )
 
 // FieldError names the rejected field, an optional index in a collection (-1 if none)

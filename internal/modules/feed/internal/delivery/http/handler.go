@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -76,11 +77,13 @@ type listJSON struct {
 	TemplateTitle string `json:"templateTitle"`
 }
 
-// battleJSON: votesCount of an option is sent only to the author and to users who voted.
+// battleJSON: votesCount of an option is sent to the author, to users who voted and, after the end, to everyone.
 type battleJSON struct {
 	VotesCount     int64              `json:"votesCount"`
 	ViewerOptionID string             `json:"viewerOptionId,omitempty"`
 	Options        []battleOptionJSON `json:"options"`
+	EndsAt         string             `json:"endsAt,omitempty"`
+	Ended          bool               `json:"ended"`
 }
 
 type battleOptionJSON struct {
@@ -197,9 +200,12 @@ func itemJSON(locale i18n.Locale, item ports.Item) feedItemJSON {
 }
 
 func battleCard(b ports.BattleRef) *battleJSON {
-	out := &battleJSON{VotesCount: b.VotesCount, Options: make([]battleOptionJSON, 0, len(b.Options))}
+	out := &battleJSON{VotesCount: b.VotesCount, Ended: b.Ended, Options: make([]battleOptionJSON, 0, len(b.Options))}
 	if b.ViewerOptionID != nil {
 		out.ViewerOptionID = b.ViewerOptionID.String()
+	}
+	if b.EndsAt != nil {
+		out.EndsAt = b.EndsAt.UTC().Format(time.RFC3339Nano)
 	}
 	for _, o := range b.Options {
 		option := battleOptionJSON{ID: o.ID.String(), Title: o.Title, ImageURL: o.ImageURL, VotesCount: o.VotesCount}

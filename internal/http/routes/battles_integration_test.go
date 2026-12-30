@@ -22,6 +22,7 @@ import (
 
 	authcontract "review-api/internal/modules/auth/contract"
 	battlesmodule "review-api/internal/modules/battles"
+	billingmodule "review-api/internal/modules/billing"
 	catalogmodule "review-api/internal/modules/catalog"
 	feedmodule "review-api/internal/modules/feed"
 	mediamodule "review-api/internal/modules/media"
@@ -51,6 +52,9 @@ type battleObject struct {
 	ViewerOptionID string         `json:"viewerOptionId"`
 	Moderation     string         `json:"moderation"`
 	Options        []battleOption `json:"options"`
+	CreatedAt      time.Time      `json:"createdAt"`
+	EndsAt         *time.Time     `json:"endsAt"`
+	Ended          *bool          `json:"ended"`
 }
 
 type battlesPage struct {
@@ -177,6 +181,7 @@ func TestBattlesHTTPIntegration(t *testing.T) {
 	media := mediamodule.New(mediamodule.Dependencies{Pool: pool, Auth: auth, Users: users, StorageDir: t.TempDir(), PublicPrefix: "/storage", UploadsPerHour: 100})
 	battles := battlesmodule.New(battlesmodule.Dependencies{
 		Pool: pool, Auth: auth, Admin: httpserver.AdminToken(adminToken), Users: users, Catalog: catalog, Images: media, Reviews: reviews,
+		Ultimate: billingmodule.New(billingmodule.Dependencies{Pool: pool}),
 	})
 	feed := feedmodule.New(feedmodule.Dependencies{Pool: pool, Auth: auth, Users: users})
 	e := echo.New()
@@ -263,7 +268,7 @@ func TestBattlesHTTPIntegration(t *testing.T) {
 	check("POST", "/battles", "", body(fromCatalog(work), own("Своё", small)), 401)
 	check("POST", "/battles", "alice", `{`, 400)
 	rejects(body(fromCatalog(work)), "alice", "options", "too_few")
-	rejects(body(own("a", small), own("b", small), own("c", small), own("d", small), own("e", small)), "alice", "options", "too_many")
+	rejects(body(own("a", small), own("b", small), own("c", small), own("d", small), own("e", small)), "alice", "options", "ultimate_required")
 	rejects(body(fromCatalog(work), fromCatalog(work)), "alice", "options.mediaObjectId", "duplicate")
 	rejects(body(fromCatalog(work), fromCatalog(uuid.New())), "alice", "options.mediaObjectId", "invalid")
 	rejects(body(fromCatalog(work), `{"mediaObjectType":"manga"}`), "alice", "options.mediaObjectId", "required")
@@ -539,4 +544,108 @@ func TestBattlesHTTPIntegration(t *testing.T) {
 	check("POST", "/battles", "alice", next, 429)
 	exec(`UPDATE battles SET created_at = created_at - INTERVAL '25 hours' WHERE author_id = $1 AND question = 'q'`, alice)
 	check("POST", "/battles", "alice", next, 201)
+
+	// Bigger battles and an end need the subscription of the author.
+	exec(`DELETE FROM battle_reports`)
+	exec(`DELETE FROM battles`)
+	exec(`INSERT INTO ultimate_payments (provider, payment_id, user_id, amount, currency, paid_at, expires_at)
+		VALUES ('yookassa', 'p1', $1, 9900, 'RUB', now() - interval '3 days', now() + interval '27 days')`, alice)
+	sized := func(imageID string, n int, extra string) string {
+		options := make([]string, n)
+		for i := range options {
+			options[i] = own("o", imageID)
+		}
+		return `{"question":"Что лучше?",` + extra + `"options":[` + strings.Join(options, ",") + `]}`
+	}
+	rejects(sized(small, 9, ""), "alice", "options", "too_many")
+	bobs := upload("bob", noisePNG(t, 20))
+	rejects(sized(bobs, 5, ""), "bob", "options", "ultimate_required")
+	rejects(sized(bobs, 9, ""), "bob", "options", "too_many")
+	rejects(sized(bobs, 2, `"durationDays":3,`), "bob", "durationDays", "ultimate_required")
+	for _, days := range []string{"0", "2", "-1", "8"} {
+		rejects(sized(small, 2, `"durationDays":`+days+`,`), "alice", "durationDays", "invalid")
+	}
+	if n := count(`SELECT COUNT(*) FROM battles`); n != 0 {
+		t.Fatalf("refused battles stored: %d", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM media_images WHERE id = $1 AND attached_at IS NOT NULL`, bobs); n != 0 {
+		t.Fatal("a refused battle attached its image")
+	}
+	for days, hours := range map[string]int{"1": 24, "3": 72, "7": 168} {
+		var b battleObject
+		decode(check("POST", "/battles", "alice", sized(small, 2, `"durationDays":`+days+`,`), 201), &b)
+		if b.EndsAt == nil || b.EndsAt.Sub(b.CreatedAt) != time.Duration(hours)*time.Hour || b.Ended == nil || *b.Ended {
+			t.Fatalf("%s days: %+v", days, b)
+		}
+	}
+	exec(`DELETE FROM battles`)
+	decode(check("POST", "/battles", "alice", sized(small, 8, `"durationDays":3,`), 201), &battle)
+	path = "/battles/" + battle.ID
+	if len(battle.Options) != 8 {
+		t.Fatalf("options = %d", len(battle.Options))
+	}
+	first, second = battle.Options[0].ID, battle.Options[7].ID
+
+	// The end of the subscription does not touch a battle that is already running.
+	exec(`UPDATE ultimate_payments SET expires_at = now() - interval '25 hours'`)
+	rejects(sized(small, 5, ""), "alice", "options", "ultimate_required")
+	check("PUT", path+"/vote", "bob", vote(second), 200)
+	everywhere := func(token string) map[string]battleObject {
+		t.Helper()
+		out := map[string]battleObject{"page": get(token), "feed": feedBattle(getFeed("", token), battle.ID)}
+		for _, list := range []string{"/battles", profile} {
+			var p battlesPage
+			decode(check("GET", list, token, "", 200), &p)
+			out[list] = find(p, battle.ID)
+		}
+		return out
+	}
+	for where, b := range everywhere("carol") {
+		if b.EndsAt == nil || b.Ended == nil || *b.Ended || b.Options[7].VotesCount != nil {
+			t.Fatalf("running battle in %s = %+v", where, b)
+		}
+	}
+
+	// A vote that waits for the row while the battle ends comes too late.
+	exec(`UPDATE battles SET ends_at = clock_timestamp() + INTERVAL '700 milliseconds' WHERE id = $1`, battle.ID)
+	lock, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(context.Background()) }()
+	if _, err := lock.Exec(ctx, `SELECT 1 FROM battles WHERE id = $1 FOR NO KEY UPDATE`, battle.ID); err != nil {
+		t.Fatal(err)
+	}
+	late := make(chan *httptest.ResponseRecorder, 1)
+	go func() { late <- send("PUT", path+"/vote", "carol", "application/json", []byte(vote(first))) }()
+	time.Sleep(1200 * time.Millisecond)
+	select {
+	case rec := <-late:
+		t.Fatalf("the vote did not wait for the lock: %d %s", rec.Code, rec.Body.String())
+	default:
+	}
+	if err := lock.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rec := <-late; rec.Code != 409 || !strings.Contains(rec.Body.String(), `"BATTLE_ENDED"`) {
+		t.Fatalf("late vote: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// After the end everyone sees the result and nobody votes, not even for the same option.
+	for _, option := range []string{first, second} {
+		if s := check("PUT", path+"/vote", "bob", vote(option), 409).Body.String(); !strings.Contains(s, `"BATTLE_ENDED"`) {
+			t.Fatalf("vote after the end: %s", s)
+		}
+	}
+	for _, token := range []string{"", "carol", "bob"} {
+		for where, b := range everywhere(token) {
+			if b.Ended == nil || !*b.Ended || b.VotesCount != 1 ||
+				b.Options[0].VotesCount == nil || *b.Options[0].VotesCount != 0 || *b.Options[7].VotesCount != 1 {
+				t.Fatalf("finished battle in %s for %q = %+v", where, token, b)
+			}
+		}
+	}
+	if n := count(`SELECT COUNT(*) FROM battle_votes WHERE battle_id = $1`, battle.ID); n != 1 {
+		t.Fatalf("votes after the end = %d", n)
+	}
 }

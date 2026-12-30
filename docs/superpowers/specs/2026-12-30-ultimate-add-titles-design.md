@@ -1,6 +1,6 @@
 # review-hub ultimate, stage 4 Design: adding titles by a link
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-30. Plan: `docs/superpowers/plans/2026-12-30-ultimate-add-titles.md`.
 
 ## Intent
 
@@ -107,7 +107,8 @@ Calls of the author of this document, open to correction.
    Wikipedia has a name of an article instead of a number: at most 255 bytes, sent only as an encoded parameter.
 2. The request goes to an address built from a constant host and the checked number or name. Redirects are not followed. A merged
    work of Open Library or item of Wikidata is answered with the new number; one such step is allowed.
-3. Limits: 10 seconds for a request, 20 for the whole look-up, 4 MB for an answer.
+3. Limits: 6 seconds for a request, 12 for the whole look-up, 4 MB for an answer. Our HTTP server cuts every answer
+   after 15 seconds.
 4. An answer is untrusted input. It becomes a draft and passes the same checks as an import (`domain.NewImported`): lengths,
    genres, countries, link hosts. Texts are cut to the limits and cleaned of the source's markup, for example
    `[anime=121]…[/anime]` of Shikimori. The app prints them as text, never as HTML.
@@ -127,7 +128,8 @@ Calls of the author of this document, open to correction.
 
 - The client sends only the link, twice. Nothing it says about the title is used.
 - Refusals are 422 with the field `url` and a reason: `ultimate_required`, `unsupported_site`, `not_a_title`, `not_found`,
-  `unsupported_kind`, `adult`. Too many is 429, and a silent source is 503 `SOURCE_UNAVAILABLE`.
+  `unsupported_kind`, `use_shikimori` (anime or manga that Wikidata knows without a MyAnimeList number), `adult`. Too many
+  is 429, and a silent source is 503 `SOURCE_UNAVAILABLE`.
 - The subscription is asked before the look-up. If Redis is down, look-ups are refused: without the counter one person
   could use up the limits of the source for everybody.
 - Saving takes a lock on the person, counts their titles of the last 24 hours and inserts, all in one transaction, so

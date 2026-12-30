@@ -17,6 +17,7 @@ type PublishReviewHandler struct {
 	reader    ports.ReviewReader
 	tx        transaction.Manager
 	publisher ports.Publisher
+	photos    PhotoStore
 }
 
 func NewPublishReviewHandler(
@@ -24,8 +25,9 @@ func NewPublishReviewHandler(
 	reader ports.ReviewReader,
 	tx transaction.Manager,
 	publisher ports.Publisher,
+	photos PhotoStore,
 ) *PublishReviewHandler {
-	return &PublishReviewHandler{repo: repo, reader: reader, tx: tx, publisher: publisher}
+	return &PublishReviewHandler{repo: repo, reader: reader, tx: tx, publisher: publisher, photos: photos}
 }
 
 // Handle publishes exactly the given saved revision ("Опубликовать" and "Обновить публикацию").
@@ -39,12 +41,16 @@ func (h *PublishReviewHandler) Handle(ctx context.Context, reviewID, authorID uu
 		if err != nil {
 			return err
 		}
+		publicPhotos := domain.BodyPhotoIDs(item.PublicBody)
 		wasPublished := item.Status == domain.StatusPublished
 		changed, err := item.Publish()
 		if err != nil || !changed {
 			return err
 		}
 		if err := h.repo.Publish(txCtx, item); err != nil {
+			return err
+		}
+		if err := releasePhotos(txCtx, h.photos, authorID, publicPhotos, domain.BodyPhotoIDs(item.Body)); err != nil {
 			return err
 		}
 		if wasPublished {

@@ -14,6 +14,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	catalogcontract "review-api/internal/modules/catalog/contract"
+	mediamodule "review-api/internal/modules/media"
 	"review-api/internal/modules/reviews/contract"
 	"review-api/internal/modules/reviews/internal/application/command"
 	"review-api/internal/modules/reviews/internal/application/query"
@@ -108,9 +109,9 @@ func TestReviewEditorIntegration(t *testing.T) {
 
 	writer, reader := write.NewReviewRepository(pool), read.NewReviewRepository(pool)
 	tx := transaction.NewPgxManager(pool)
-	create := command.NewCreateReviewHandler(writer, reader, nil)
-	save := command.NewSaveDraftHandler(writer, reader, tx, nil)
-	publish := command.NewPublishReviewHandler(writer, reader, tx, outboxpub.New(outbox.NewStore(pool)))
+	create := command.NewCreateReviewHandler(writer, reader, tx, nil, nil)
+	save := command.NewSaveDraftHandler(writer, reader, tx, nil, nil)
+	publish := command.NewPublishReviewHandler(writer, reader, tx, outboxpub.New(outbox.NewStore(pool)), nil)
 	get := query.NewGetReviewHandler(reader)
 
 	// Migrated review keeps id, votes and spoilers.
@@ -244,12 +245,68 @@ func TestReviewEditorIntegration(t *testing.T) {
 		t.Fatalf("update re-emitted events: %d", n)
 	}
 
+	// A photo lives while the draft or the public text shows it.
+	photo := uuid.New()
+	exec(`INSERT INTO media_images (id, owner_id, storage_key, content_type, size_bytes, width, height)
+		VALUES ($1::uuid, $2, 'images/' || $1::text || '.webp', 'image/webp', 1000, 640, 480)`, photo, author)
+	images := mediamodule.New(mediamodule.Dependencies{Pool: pool, PublicPrefix: "/storage"})
+	save = command.NewSaveDraftHandler(writer, reader, tx, subscriber{}, images)
+	publish = command.NewPublishReviewHandler(writer, reader, tx, outboxpub.New(outbox.NewStore(pool)), images)
+	with := `<p>a</p>||<img src="/storage/images/` + photo.String() + `.webp" width="640" height="480">||`
+	revision := int64(3)
+	saveBody := func(body string) {
+		t.Helper()
+		if _, err := save.Handle(ctx, newID, author, revision, domain.Draft{Rating: &r8, Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		revision++
+	}
+	publishNow := func() {
+		t.Helper()
+		if _, err := publish.Handle(ctx, newID, author, revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(stage string, attached bool) {
+		t.Helper()
+		var isAttached, isReleased bool
+		if err := pool.QueryRow(ctx, `SELECT attached_at IS NOT NULL, released_at IS NOT NULL FROM media_images WHERE id=$1`, photo).Scan(&isAttached, &isReleased); err != nil {
+			t.Fatal(err)
+		}
+		if isAttached != attached || isReleased == attached {
+			t.Fatalf("%s: attached=%v released=%v", stage, isAttached, isReleased)
+		}
+	}
+	saveBody(with)
+	publishNow()
+	if item, err = get.Handle(ctx, newID, uuid.Nil); err != nil || item.Body != with || !item.HasSpoilers {
+		t.Fatalf("published photo: %+v %v", item, err)
+	}
+	saveBody("<p>a</p>")
+	state("only in the public text", true)
+	publishNow()
+	state("nowhere", false)
+	saveBody(with)
+	state("in the draft again", true)
+	remove := command.NewDeleteReviewHandler(writer, tx, images)
+	if err := remove.Handle(ctx, newID, uuid.New()); !errors.Is(err, contract.ErrForbidden) {
+		t.Fatalf("foreign delete: %v", err)
+	}
+
 	// Another user cannot read or change the working version.
 	stranger := uuid.New()
 	if _, err := reader.Editor(ctx, newID, stranger); !errors.Is(err, contract.ErrNotFound) {
 		t.Fatalf("foreign editor read: %v", err)
 	}
-	if _, err := save.Handle(ctx, newID, stranger, 3, domain.Draft{}); !errors.Is(err, contract.ErrNotFound) {
+	if _, err := save.Handle(ctx, newID, stranger, revision, domain.Draft{}); !errors.Is(err, contract.ErrNotFound) {
 		t.Fatalf("foreign save: %v", err)
 	}
+	if err := remove.Handle(ctx, newID, author); err != nil {
+		t.Fatal(err)
+	}
+	state("the review is deleted", false)
 }
+
+type subscriber struct{}
+
+func (subscriber) IsUltimate(context.Context, uuid.UUID) (bool, error) { return true, nil }

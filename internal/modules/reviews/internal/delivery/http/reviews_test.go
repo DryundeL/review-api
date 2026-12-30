@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,6 +35,12 @@ func TestMapReviewErrorReason(t *testing.T) {
 	details, _ := httpErr.Details.(map[string]string)
 	if details["field"] != "body" || details["reason"] != "too_long" {
 		t.Fatalf("details=%v", httpErr.Details)
+	}
+	for _, reason := range []string{domain.ReasonTooManyPhotos, domain.ReasonPhotoNotFound, domain.ReasonUltimateRequired} {
+		wrapped := fmt.Errorf("save review draft: %w", contract.FieldError{Field: "body", Reason: reason})
+		if !errors.As(mapReviewError(wrapped), &httpErr) || httpErr.Status != http.StatusUnprocessableEntity || httpErr.Details.(map[string]string)["reason"] != reason {
+			t.Fatalf("%s: %+v", reason, httpErr)
+		}
 	}
 	if !errors.As(mapReviewError(contract.ErrRevisionConflict), &httpErr) || httpErr.Status != http.StatusConflict || httpErr.Code != "REVISION_CONFLICT" {
 		t.Fatalf("want 409 REVISION_CONFLICT: %+v", httpErr)
@@ -74,6 +81,12 @@ func TestEditorBodyLimit(t *testing.T) {
 // unusedWriter panics on any call: nothing may be written.
 type unusedWriter struct{ ports.ReviewWriter }
 
+type inlineTx struct{}
+
+func (inlineTx) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 type failingUltimate struct{}
 
 func (failingUltimate) IsUltimate(context.Context, uuid.UUID) (bool, error) {
@@ -82,7 +95,7 @@ func (failingUltimate) IsUltimate(context.Context, uuid.UUID) (bool, error) {
 
 func TestCreateReviewUltimateLookupFailure(t *testing.T) {
 	h := &Handler{
-		createReview: command.NewCreateReviewHandler(unusedWriter{}, &topReader{}, failingUltimate{}),
+		createReview: command.NewCreateReviewHandler(unusedWriter{}, &topReader{}, inlineTx{}, failingUltimate{}, nil),
 		users:        fixedUsers{id: uuid.New()},
 	}
 	body := `{"mediaObjectType":"movie","mediaObjectId":"` + uuid.New().String() + `"}`
@@ -142,7 +155,7 @@ func TestCreateReviewValidatesMediaKey(t *testing.T) {
 	id := uuid.New().String()
 	reader := &topReader{}
 	h := &Handler{
-		createReview: command.NewCreateReviewHandler(nil, reader, nil),
+		createReview: command.NewCreateReviewHandler(nil, reader, nil, nil, nil),
 		users:        fixedUsers{id: uuid.New()},
 	}
 	e := newTestServer(h)

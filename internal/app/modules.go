@@ -108,6 +108,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Users:               usersMod,
 		ReportHideThreshold: cfg.App.ReportHideThreshold,
 		Ultimate:            billingMod,
+		Images:              mediaMod,
 	})
 	catalogMod := catalog.New(catalog.Dependencies{
 		Pool:    pool,

@@ -38,7 +38,7 @@ func TestBodyHTML(t *testing.T) {
 		{"<!-- x --><p>a</p>", false},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
-			body, _, err := parseBody(tc.body, MaxBodyLen)
+			body, _, err := parseBody(tc.body, MaxBodyLen, nil)
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v err=%v", tc.valid, err)
 			}
@@ -66,7 +66,7 @@ func TestBodyTextLimit(t *testing.T) {
 		{"escaped tag is text", strings.Repeat("&lt;b&gt;", 6667), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := parseBody(tc.body, MaxBodyLen)
+			_, _, err := parseBody(tc.body, MaxBodyLen, nil)
 			if tc.valid {
 				if err != nil {
 					t.Fatal(err)

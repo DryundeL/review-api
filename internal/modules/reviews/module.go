@@ -41,6 +41,8 @@ type Dependencies struct {
 	ReportHideThreshold int
 	// Ultimate is optional; without it every author has the ordinary text limit.
 	Ultimate UltimateLookup
+	// Images is optional; without it no text may have photos.
+	Images command.PhotoStore
 }
 
 type Module struct {
@@ -90,11 +92,11 @@ func New(deps Dependencies) *Module {
 
 		list:          query.NewListTypesHandler(typeReader),
 		update:        command.NewUpdateTypeHandler(typeWriter),
-		createReview:  command.NewCreateReviewHandler(reviewWriter, reviewReader, deps.Ultimate),
-		saveDraft:     command.NewSaveDraftHandler(reviewWriter, reviewReader, tx, deps.Ultimate),
-		publishReview: command.NewPublishReviewHandler(reviewWriter, reviewReader, tx, pub),
+		createReview:  command.NewCreateReviewHandler(reviewWriter, reviewReader, tx, deps.Ultimate, deps.Images),
+		saveDraft:     command.NewSaveDraftHandler(reviewWriter, reviewReader, tx, deps.Ultimate, deps.Images),
+		publishReview: command.NewPublishReviewHandler(reviewWriter, reviewReader, tx, pub, deps.Images),
 		editorReview:  query.NewEditorReviewHandler(reviewReader),
-		deleteReview:  command.NewDeleteReviewHandler(reviewWriter),
+		deleteReview:  command.NewDeleteReviewHandler(reviewWriter, tx, deps.Images),
 		getReview:     query.NewGetReviewHandler(reviewReader),
 		listReviews:   query.NewListReviewsHandler(reviewReader),
 		mediaRating:   query.NewMediaRatingHandler(reviewReader),

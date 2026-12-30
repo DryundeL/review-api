@@ -1,14 +1,10 @@
 package domain
 
 import (
-	"html"
-	"io"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	htmlparser "golang.org/x/net/html"
 
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
@@ -36,9 +32,14 @@ const (
 	ReasonRequired = "required"
 	ReasonTooLong  = "too_long"
 	ReasonInvalid  = "invalid"
+
+	ReasonTooManyPhotos    = "too_many_photos"
+	ReasonPhotoNotFound    = "photo_not_found"
+	ReasonUltimateRequired = "ultimate_required"
 )
 
-// Review is the write-side aggregate. Title, Rating and Body are the working version.
+// Review is the write-side aggregate. Title, Rating and Body are the working version;
+// PublicBody is the text that readers see.
 type Review struct {
 	ID                uuid.UUID
 	AuthorID          uuid.UUID
@@ -47,6 +48,7 @@ type Review struct {
 	Title             string
 	Rating            *int16
 	Body              string
+	PublicBody        string
 	Revision          int64
 	PublishedRevision *int64
 }
@@ -56,6 +58,8 @@ type Draft struct {
 	Title  string
 	Rating *int16
 	Body   string
+	// Photos are the uploaded images the text may show.
+	Photos map[uuid.UUID]Photo
 }
 
 func NewReview(authorID uuid.UUID, media catalogcontract.Key, draft Draft, maxBody int) (Review, error) {
@@ -112,8 +116,9 @@ func (r *Review) Publish() (bool, error) {
 	if r.Rating == nil {
 		return false, contract.FieldError{Field: "rating", Reason: ReasonRequired}
 	}
-	// the author's own limit was applied on save, so a long draft outlives the subscription
-	_, hasText, err := parseBody(r.Body, MaxUltimateBodyLen)
+	// the author's own limit and the photos were checked on save, so a long draft outlives the subscription
+	_, photos := bodyPhotos(r.Body)
+	_, hasText, err := parseBody(r.Body, MaxUltimateBodyLen, photos)
 	if err != nil {
 		return false, err
 	}
@@ -123,6 +128,7 @@ func (r *Review) Publish() (bool, error) {
 	rev := r.Revision
 	r.PublishedRevision = &rev
 	r.Status = StatusPublished
+	r.PublicBody = r.Body
 	return true, nil
 }
 
@@ -134,7 +140,7 @@ func (r *Review) apply(draft Draft, maxBody int) error {
 	if draft.Rating != nil && (*draft.Rating < minRating || *draft.Rating > maxRating) {
 		return contract.FieldError{Field: "rating", Reason: ReasonInvalid}
 	}
-	body, _, err := parseBody(draft.Body, maxBody)
+	body, _, err := parseBody(draft.Body, maxBody, draft.Photos)
 	if err != nil {
 		return err
 	}
@@ -154,45 +160,4 @@ func parseReviewTitle(value string) (string, error) {
 		return "", contract.FieldError{Field: "title", Reason: ReasonTooLong}
 	}
 	return value, nil
-}
-
-// parseBody normalizes whitelisted HTML. The limit counts code points of decoded text, tags excluded.
-func parseBody(value string, maxLen int) (string, bool, error) {
-	value = strings.TrimSpace(strings.Map(dropControl, value))
-	invalid := contract.FieldError{Field: "body", Reason: ReasonInvalid}
-	var out strings.Builder
-	length, hasText := 0, false
-	tokens := htmlparser.NewTokenizer(strings.NewReader(value))
-	for {
-		switch tokens.Next() {
-		case htmlparser.ErrorToken:
-			if tokens.Err() != io.EOF {
-				return "", false, invalid
-			}
-			return out.String(), hasText, nil
-		case htmlparser.TextToken:
-			text := string(tokens.Text())
-			length += utf8.RuneCountInString(text)
-			if length > maxLen {
-				return "", false, contract.FieldError{Field: "body", Reason: ReasonTooLong}
-			}
-			if !hasText && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsSpace(r) }) >= 0 {
-				hasText = true
-			}
-			out.WriteString(html.EscapeString(text))
-		case htmlparser.StartTagToken, htmlparser.EndTagToken, htmlparser.SelfClosingTagToken:
-			token := tokens.Token()
-			if len(token.Attr) != 0 {
-				return "", false, invalid
-			}
-			switch token.Data {
-			case "p", "br", "b", "strong", "i", "em", "u", "s", "ul", "ol", "li", "blockquote", "pre", "code", "span", "h3":
-				out.WriteString(token.String())
-			default:
-				return "", false, invalid
-			}
-		default:
-			return "", false, invalid
-		}
-	}
 }

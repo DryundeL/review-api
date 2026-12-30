@@ -95,7 +95,7 @@ func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, lock string) (
 		return domain.Review{}, contract.ErrNotFound
 	}
 	query := `
-		SELECT id, author_id, reviewable_type, reviewable_id, status, draft_title, draft_rating, draft_body,
+		SELECT id, author_id, reviewable_type, reviewable_id, status, draft_title, draft_rating, draft_body, body,
 			revision, published_revision
 		FROM reviews
 		WHERE id = $1
@@ -103,7 +103,7 @@ func (r *ReviewRepository) get(ctx context.Context, id uuid.UUID, lock string) (
 	query += lock
 	var item domain.Review
 	err := r.queryRow(ctx, query, id).Scan(
-		&item.ID, &item.AuthorID, &item.MediaObject.Type, &item.MediaObject.ID, &item.Status, &item.Title, &item.Rating, &item.Body,
+		&item.ID, &item.AuthorID, &item.MediaObject.Type, &item.MediaObject.ID, &item.Status, &item.Title, &item.Rating, &item.Body, &item.PublicBody,
 		&item.Revision, &item.PublishedRevision,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

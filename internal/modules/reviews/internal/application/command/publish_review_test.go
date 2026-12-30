@@ -75,8 +75,8 @@ func TestEditorLifecycle(t *testing.T) {
 	repo := &editorFakeRepo{}
 	repo.review = item
 	pub := &reportFakePublisher{}
-	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{}, nil)
-	publish := NewPublishReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, pub)
+	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{}, nil, nil)
+	publish := NewPublishReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, pub, nil)
 
 	if _, err := save.Handle(ctx, item.ID, uuid.New(), 1, domain.Draft{}); !errors.Is(err, contract.ErrNotFound) {
 		t.Fatalf("foreign review must be 404: %v", err)
@@ -142,14 +142,14 @@ func TestUltimateBodyLimit(t *testing.T) {
 	}
 	repo := &editorFakeRepo{}
 	ultimate := &fakeUltimate{}
-	create := NewCreateReviewHandler(repo, editorFakeReader{}, ultimate)
-	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{}, ultimate)
-	publish := NewPublishReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, &reportFakePublisher{})
+	create := NewCreateReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, ultimate, nil)
+	save := NewSaveDraftHandler(repo, editorFakeReader{}, reportFakeTx{}, ultimate, nil)
+	publish := NewPublishReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, &reportFakePublisher{}, nil)
 
 	_, _, err := create.Handle(ctx, author, media, long(20001))
 	tooLong(err)
 	// the worker builds the module without billing
-	_, _, err = NewCreateReviewHandler(repo, editorFakeReader{}, nil).Handle(ctx, author, media, long(20001))
+	_, _, err = NewCreateReviewHandler(repo, editorFakeReader{}, reportFakeTx{}, nil, nil).Handle(ctx, author, media, long(20001))
 	tooLong(err)
 	if repo.review.ID != uuid.Nil {
 		t.Fatal("rejected draft was stored")

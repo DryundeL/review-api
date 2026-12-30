@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -17,10 +18,11 @@ type SaveDraftHandler struct {
 	reader   ports.ReviewReader
 	tx       transaction.Manager
 	ultimate UltimateLookup
+	photos   PhotoStore
 }
 
-func NewSaveDraftHandler(repo ports.ReviewWriter, reader ports.ReviewReader, tx transaction.Manager, ultimate UltimateLookup) *SaveDraftHandler {
-	return &SaveDraftHandler{repo: repo, reader: reader, tx: tx, ultimate: ultimate}
+func NewSaveDraftHandler(repo ports.ReviewWriter, reader ports.ReviewReader, tx transaction.Manager, ultimate UltimateLookup, photos PhotoStore) *SaveDraftHandler {
+	return &SaveDraftHandler{repo: repo, reader: reader, tx: tx, ultimate: ultimate, photos: photos}
 }
 
 // Handle autosaves the working version. It never touches the public version and emits no events.
@@ -29,7 +31,7 @@ func (h *SaveDraftHandler) Handle(ctx context.Context, reviewID, authorID uuid.U
 		return ports.EditorReview{}, contract.ErrInvalid
 	}
 	// asked before the transaction, so that one request does not hold two connections
-	maxBody, err := bodyLimit(ctx, h.ultimate, authorID)
+	active, err := isUltimate(ctx, h.ultimate, authorID)
 	if err != nil {
 		return ports.EditorReview{}, fmt.Errorf("save review draft: %w", err)
 	}
@@ -38,10 +40,18 @@ func (h *SaveDraftHandler) Handle(ctx context.Context, reviewID, authorID uuid.U
 		if err != nil {
 			return err
 		}
-		if err := item.SaveDraft(draft, maxBody); err != nil {
+		draftPhotos, publicPhotos := domain.BodyPhotoIDs(item.Body), domain.BodyPhotoIDs(item.PublicBody)
+		draft.Photos, err = attachPhotos(txCtx, h.photos, authorID, draft.Body, active, slices.Concat(draftPhotos, publicPhotos))
+		if err != nil {
 			return err
 		}
-		return h.repo.SaveDraft(txCtx, item)
+		if err := item.SaveDraft(draft, bodyLimit(active)); err != nil {
+			return err
+		}
+		if err := h.repo.SaveDraft(txCtx, item); err != nil {
+			return err
+		}
+		return releasePhotos(txCtx, h.photos, authorID, draftPhotos, slices.Concat(domain.BodyPhotoIDs(item.Body), publicPhotos))
 	})
 	if err != nil {
 		return ports.EditorReview{}, fmt.Errorf("save review draft: %w", err)

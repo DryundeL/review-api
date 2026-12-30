@@ -14,17 +14,21 @@ type UltimateLookup interface {
 	IsUltimate(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
-// bodyLimit returns the text limit of an author; a nil lookup means the ordinary one.
-func bodyLimit(ctx context.Context, ultimate UltimateLookup, authorID uuid.UUID) (int, error) {
+// isUltimate decides on the text limit and on new photos; a nil lookup means an ordinary author.
+func isUltimate(ctx context.Context, ultimate UltimateLookup, authorID uuid.UUID) (bool, error) {
 	if ultimate == nil {
-		return domain.MaxBodyLen, nil
+		return false, nil
 	}
 	active, err := ultimate.IsUltimate(ctx, authorID)
 	if err != nil {
-		return 0, fmt.Errorf("body limit: %w", err)
+		return false, fmt.Errorf("ultimate lookup: %w", err)
 	}
-	if active {
-		return domain.MaxUltimateBodyLen, nil
+	return active, nil
+}
+
+func bodyLimit(ultimate bool) int {
+	if ultimate {
+		return domain.MaxUltimateBodyLen
 	}
-	return domain.MaxBodyLen, nil
+	return domain.MaxBodyLen
 }

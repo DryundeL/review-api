@@ -1,6 +1,7 @@
 package read
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,6 +80,54 @@ func (r *Repository) Search(ctx context.Context, text, typeCode string, limit in
 	if err != nil {
 		return nil, fmt.Errorf("search media objects: %w", err)
 	}
+	return collect(rows)
+}
+
+func (r *Repository) ByExternal(ctx context.Context, source, id string) (ports.MediaObject, error) {
+	if r == nil || r.pool == nil {
+		return ports.MediaObject{}, contract.ErrInvalid
+	}
+	item, err := scanItem(r.pool.QueryRow(ctx, `
+		SELECT id, title, original_title, type, info, genres, countries, poster_url,
+			external_source, external_id, created_by
+		FROM catalog_items
+		WHERE external_source = $1 AND external_id = $2
+		ORDER BY created_at, id
+		LIMIT 1
+	`, source, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.MediaObject{}, contract.ErrNotFound
+	}
+	if err != nil {
+		return ports.MediaObject{}, fmt.Errorf("find media object by its source: %w", err)
+	}
+	return item, nil
+}
+
+func (r *Repository) SameName(ctx context.Context, typeCode, title, original string, limit int) ([]ports.MediaObject, error) {
+	if r == nil || r.pool == nil {
+		return nil, contract.ErrInvalid
+	}
+	table, ok := infrastructure.Table(typeCode)
+	if !ok {
+		return nil, contract.FieldError{Field: "type", Index: -1}
+	}
+	// table comes from the constant map, never from input.
+	rows, err := r.pool.Query(ctx, fmt.Sprintf(`
+		SELECT id, title, original_title, $1::text AS type, info, genres, countries, poster_url,
+			external_source, external_id, created_by
+		FROM %s
+		WHERE lower(title) IN (lower($2), lower($3)) OR lower(original_title) IN (lower($2), lower($3))
+		ORDER BY created_at, id
+		LIMIT $4
+	`, table), typeCode, title, cmp.Or(original, title), limit)
+	if err != nil {
+		return nil, fmt.Errorf("find media objects by name: %w", err)
+	}
+	return collect(rows)
+}
+
+func collect(rows pgx.Rows) ([]ports.MediaObject, error) {
 	defer rows.Close()
 	out := make([]ports.MediaObject, 0)
 	for rows.Next() {
@@ -89,7 +138,7 @@ func (r *Repository) Search(ctx context.Context, text, typeCode string, limit in
 		out = append(out, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("search media objects: %w", err)
+		return nil, fmt.Errorf("read media objects: %w", err)
 	}
 	return out, nil
 }

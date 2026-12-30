@@ -65,12 +65,7 @@ func (h *ImportMediaObjectsHandler) Handle(ctx context.Context, drafts []domain.
 			if err := h.repo.Save(txCtx, item); err != nil {
 				return err
 			}
-			if err := h.publisher.Publish(txCtx, contract.EventCreated, item.ID.String(), map[string]string{
-				"id":              item.ID.String(),
-				"title":           item.Title,
-				"type":            item.Type,
-				"mediaObjectType": item.Type,
-			}); err != nil {
+			if err := publishCreated(txCtx, h.publisher, item); err != nil {
 				return err
 			}
 			out = append(out, toPort(item))
@@ -81,6 +76,15 @@ func (h *ImportMediaObjectsHandler) Handle(ctx context.Context, drafts []domain.
 		return nil, fmt.Errorf("import media objects: %w", err)
 	}
 	return out, nil
+}
+
+func publishCreated(ctx context.Context, publisher ports.Publisher, item domain.MediaObject) error {
+	return publisher.Publish(ctx, contract.EventCreated, item.ID.String(), map[string]string{
+		"id":              item.ID.String(),
+		"title":           item.Title,
+		"type":            item.Type,
+		"mediaObjectType": item.Type,
+	})
 }
 
 func toPort(item domain.MediaObject) ports.MediaObject {

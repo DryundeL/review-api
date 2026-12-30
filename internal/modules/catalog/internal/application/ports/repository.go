@@ -50,3 +50,47 @@ type TypeChecker interface {
 type Publisher interface {
 	Publish(ctx context.Context, eventName, aggregateID string, payload any) error
 }
+
+// LinkReader finds titles a link may lead to.
+type LinkReader interface {
+	// ByExternal fails with contract.ErrNotFound when no title came from there.
+	ByExternal(ctx context.Context, source, id string) (MediaObject, error)
+	// SameName finds titles of the type called exactly like one of the two names.
+	SameName(ctx context.Context, typeCode, title, original string, limit int) ([]MediaObject, error)
+}
+
+// AddingWriter saves the titles people add. The count is right only after the lock.
+type AddingWriter interface {
+	Writer
+	LockAdder(ctx context.Context, userID uuid.UUID) error
+	// AddedToday counts the titles the person added within the last 24 hours.
+	AddedToday(ctx context.Context, userID uuid.UUID) (int, error)
+}
+
+// Source reads a title from the site a link leads to.
+type Source interface {
+	Fetch(ctx context.Context, link domain.SourceLink) (domain.Draft, error)
+}
+
+// Drafts keep what was read between the look-up and the adding. They may forget at any time.
+type Drafts interface {
+	Get(ctx context.Context, link domain.SourceLink) (domain.Draft, bool)
+	Put(ctx context.Context, link domain.SourceLink, draft domain.Draft)
+}
+
+// LookupLimiter counts the titles read for a person.
+type LookupLimiter interface {
+	Allow(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+// Ultimate tells whether a user has the paid subscription.
+type Ultimate interface {
+	IsUltimate(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+// Lookup is what a link leads to: a title of the catalog or one that can be added.
+type Lookup struct {
+	Existing  *MediaObject
+	Candidate *domain.MediaObject
+	Similar   []MediaObject
+}

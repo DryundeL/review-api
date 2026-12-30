@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -59,6 +60,29 @@ func (r *Repository) Save(ctx context.Context, item domain.MediaObject) error {
 		return mapWriteError(err)
 	}
 	return nil
+}
+
+// LockAdder makes the titles one person adds wait for each other until the transaction ends.
+func (r *Repository) LockAdder(ctx context.Context, userID uuid.UUID) error {
+	tx, ok := transaction.TxFromContext(ctx)
+	if !ok {
+		return contract.ErrInvalid
+	}
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('catalog.add:' || $1::text, 0))`, userID)
+	return err
+}
+
+func (r *Repository) AddedToday(ctx context.Context, userID uuid.UUID) (int, error) {
+	tx, ok := transaction.TxFromContext(ctx)
+	if !ok {
+		return 0, contract.ErrInvalid
+	}
+	var count int
+	err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM catalog_items
+		WHERE created_by = $1 AND created_at > now() - interval '24 hours'
+	`, userID).Scan(&count)
+	return count, err
 }
 
 // nonNil keeps an empty list from being written as NULL into a NOT NULL array column.

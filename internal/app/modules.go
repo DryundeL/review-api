@@ -111,10 +111,15 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Images:              mediaMod,
 	})
 	catalogMod := catalog.New(catalog.Dependencies{
-		Pool:    pool,
-		Admin:   admin,
-		Types:   reviewTypes{reviews: reviewsMod},
-		Ratings: reviewRatings{reviews: reviewsMod},
+		Pool:     pool,
+		Admin:    admin,
+		Types:    reviewTypes{reviews: reviewsMod},
+		Ratings:  reviewRatings{reviews: reviewsMod},
+		Redis:    rdb,
+		Auth:     authMod.Middlewares.Bearer,
+		Users:    usersMod,
+		Ultimate: billingMod,
+		SiteURL:  cfg.App.MiniAppURL,
 	})
 	socialMod := social.New(social.Dependencies{
 		Pool:  pool,

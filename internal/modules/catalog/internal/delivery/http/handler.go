@@ -320,6 +320,17 @@ func invalid(field string, index int) error {
 func mapError(err error) error {
 	var field contract.FieldError
 	switch {
+	case errors.Is(err, contract.ErrSourceUnavailable):
+		return httperr.New(http.StatusServiceUnavailable, "SOURCE_UNAVAILABLE", "the source does not answer")
+	case errors.Is(err, contract.ErrRateLimited):
+		return httperr.New(http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
+	case errors.Is(err, contract.ErrTitlesLimit):
+		return httperr.New(http.StatusTooManyRequests, "TITLES_LIMIT", "too many added titles")
+	case errors.As(err, &field) && field.Reason != "":
+		return &httperr.Error{
+			Status: http.StatusUnprocessableEntity, Code: "VALIDATION_ERROR", Message: "invalid input",
+			Details: map[string]any{"field": field.Field, "reason": field.Reason},
+		}
 	case errors.As(err, &field):
 		return invalid(field.Field, field.Index)
 	case errors.Is(err, contract.ErrNotFound):

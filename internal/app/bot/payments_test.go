@@ -577,10 +577,12 @@ func TestPaymentCommands(t *testing.T) {
 					"ru": {
 						"своя аватарка", "фото в обзорах", "без новых фото", "до 8 вариантов", "1, 3 или 7 дней", "до 100 элементов и 20 тиров",
 						"с общим рейтингом", "Битвы и шаблоны остаются", "не увеличить и не скопировать", "Общий рейтинг скрывается до новой оплаты",
+						"Добавление произведений в каталог по ссылке, до 10 в сутки", "Добавленные произведения остаются",
 					},
 					"en": {
 						"your own avatar", "photos in reviews", "without new photos", "up to 8 options", "1, 3 or 7 days", "up to 100 items and 20 tiers",
 						"with a common rating", "Battles and templates stay", "not enlarged or copied", "The common rating is hidden until a new payment",
+						"Adding titles to the catalog by a link, up to 10 a day", "Added titles stay",
 					},
 				}
 				parts = append(parts, perks[lang]...)

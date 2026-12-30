@@ -207,24 +207,24 @@ func termsMessage(ru bool, support string) string {
 	if ru {
 		return fmt.Sprintf(`Условия review-hub ultimate
 
-Что входит: своя аватарка, фото в обзорах, особые фоны, рамки и подложки, плашка за ником, значок и обзоры до 50 000 символов. Битвы до 8 вариантов с окончанием через 1, 3 или 7 дней. Тир-листы и топы до 100 элементов и 20 тиров с общим рейтингом.
+Что входит: своя аватарка, фото в обзорах, особые фоны, рамки и подложки, плашка за ником, значок и обзоры до 50 000 символов. Битвы до 8 вариантов с окончанием через 1, 3 или 7 дней. Тир-листы и топы до 100 элементов и 20 тиров с общим рейтингом. Добавление произведений в каталог по ссылке, до 10 в сутки.
 
 Цена: %d Stars каждые 30 дней, пока вы не отмените подписку.
 Отмена: Настройки → Мои звёзды → подписка. Доступ сохраняется до конца оплаченного периода.
 
-После окончания: своя аватарка и оформление Ultimate скрываются и вернутся после новой оплаты. Опубликованные длинные обзоры и фото в них остаются, но сохранить правку можно только в пределах 20 000 символов и без новых фото. Битвы и шаблоны остаются. Большой шаблон можно менять, но не увеличить и не скопировать. Общий рейтинг скрывается до новой оплаты.
+После окончания: своя аватарка и оформление Ultimate скрываются и вернутся после новой оплаты. Опубликованные длинные обзоры и фото в них остаются, но сохранить правку можно только в пределах 20 000 символов и без новых фото. Битвы и шаблоны остаются. Большой шаблон можно менять, но не увеличить и не скопировать. Общий рейтинг скрывается до новой оплаты. Добавленные произведения остаются.
 
 Возврат: по запросу в течение 7 дней после оплаты.
 Контакт: @%s`, billingcontract.PriceStars, support)
 	}
 	return fmt.Sprintf(`review-hub ultimate terms
 
-Included: your own avatar, photos in reviews, exclusive backgrounds, avatar frames and backdrops, a nameplate, a badge and reviews up to 50,000 characters. Battles of up to 8 options that end in 1, 3 or 7 days. Tier lists and tops of up to 100 items and 20 tiers with a common rating.
+Included: your own avatar, photos in reviews, exclusive backgrounds, avatar frames and backdrops, a nameplate, a badge and reviews up to 50,000 characters. Battles of up to 8 options that end in 1, 3 or 7 days. Tier lists and tops of up to 100 items and 20 tiers with a common rating. Adding titles to the catalog by a link, up to 10 a day.
 
 Price: %d Stars every 30 days until you cancel.
 Cancelling: Settings → My Stars → the subscription. Access stays until the end of the paid period.
 
-After it ends: your own avatar and Ultimate cosmetics are hidden and come back after a new payment. Published long reviews and their photos stay, but an edit can only be saved within 20,000 characters and without new photos. Battles and templates stay. A big template can be edited but not enlarged or copied. The common rating is hidden until a new payment.
+After it ends: your own avatar and Ultimate cosmetics are hidden and come back after a new payment. Published long reviews and their photos stay, but an edit can only be saved within 20,000 characters and without new photos. Battles and templates stay. A big template can be edited but not enlarged or copied. The common rating is hidden until a new payment. Added titles stay.
 
 Refunds: on request within 7 days of a payment.
 Contact: @%s`, billingcontract.PriceStars, support)

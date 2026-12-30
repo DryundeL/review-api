@@ -149,6 +149,24 @@ func TestReleasedImageLivesOneDay(t *testing.T) {
 	}
 }
 
+func TestDayCountsFromTheLastRemoval(t *testing.T) {
+	f := newFixture(t)
+	id := f.upload()
+	f.exec(`UPDATE users SET avatar_image_id = $1`, id)
+	f.release(f.owner, id)
+	f.releasedLongAgo()
+	// The second place lets the image go long after the first one.
+	f.exec(`UPDATE users SET avatar_image_id = NULL`)
+	f.release(f.owner, id)
+	if got := f.collectable(); len(got) != 0 {
+		t.Fatalf("collected right after the last removal: %v", got)
+	}
+	f.releasedLongAgo()
+	if got := f.collectable(); !slices.Equal(got, []uuid.UUID{id}) {
+		t.Fatalf("collectable = %v, want %v", got, id)
+	}
+}
+
 func TestUsedImageIsNeverCollected(t *testing.T) {
 	f := newFixture(t)
 	unused := f.upload()

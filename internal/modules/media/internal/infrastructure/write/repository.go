@@ -115,9 +115,10 @@ func (r *Repository) Attach(ctx context.Context, ownerID uuid.UUID, ids []uuid.U
 }
 
 func (r *Repository) Release(ctx context.Context, ownerID uuid.UUID, ids []uuid.UUID) error {
+	// An image already released from another place counts its day again from this removal.
 	const query = `
 		UPDATE media_images SET attached_at = NULL, released_at = NOW()
-		WHERE owner_id = $1 AND id = ANY($2) AND attached_at IS NOT NULL`
+		WHERE owner_id = $1 AND id = ANY($2)`
 	var err error
 	if tx, ok := transaction.TxFromContext(ctx); ok {
 		_, err = tx.Exec(ctx, query, ownerID, ids)

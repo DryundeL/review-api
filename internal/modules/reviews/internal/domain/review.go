@@ -60,6 +60,8 @@ type Draft struct {
 	Body   string
 	// Photos are the uploaded images the text may show.
 	Photos map[uuid.UUID]Photo
+	// PhotosShown tells that the author's app can show photos: without it their absence is not a wish.
+	PhotosShown bool
 }
 
 func NewReview(authorID uuid.UUID, media catalogcontract.Key, draft Draft, maxBody int) (Review, error) {

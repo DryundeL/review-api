@@ -38,6 +38,8 @@ type saveDraftBody struct {
 	Rating   *int16 `json:"rating"`
 	Body     string `json:"body"`
 	Revision int64  `json:"revision"`
+	// PhotosShown is sent by apps that can show photos in the editor.
+	PhotosShown bool `json:"photosShown"`
 }
 
 type publishBody struct {
@@ -178,8 +180,11 @@ func (h *Handler) SaveReviewDraft(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return bindError(err)
 	}
-	draft := domain.Draft{Title: body.Title, Rating: body.Rating, Body: body.Body}
+	draft := domain.Draft{Title: body.Title, Rating: body.Rating, Body: body.Body, PhotosShown: body.PhotosShown}
 	item, err := h.saveDraft.Handle(c.Request().Context(), id, userID, body.Revision, draft)
+	if errors.Is(err, contract.ErrOutdatedClient) {
+		return outdatedClientError(requestLocale(c))
+	}
 	if err != nil {
 		return mapReviewError(err)
 	}
@@ -530,6 +535,13 @@ func mediaObjectResponse(mo ports.MediaObjectRef, locale i18n.Locale) *mediaObje
 		Type:      mo.Type,
 		PosterURL: mo.PosterURL,
 	}
+}
+
+// outdatedClientError names no field: only then old apps show the message as it is.
+func outdatedClientError(locale i18n.Locale) error {
+	return httperr.New(http.StatusUnprocessableEntity, "CLIENT_OUTDATED", i18n.Pick(locale,
+		"Обновите страницу: в обзоре есть фото, а сайт открыт в старой версии.",
+		"Reload the page: this review has photos, but the site is open in an old version."))
 }
 
 func mapReviewError(err error) error {

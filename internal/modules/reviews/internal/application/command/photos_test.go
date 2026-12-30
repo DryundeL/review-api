@@ -74,7 +74,7 @@ func withPhotos(ids ...uuid.UUID) domain.Draft {
 	for _, id := range ids {
 		body += `<img src="/storage/images/` + id.String() + `.webp" width="640" height="480">`
 	}
-	return domain.Draft{Rating: ptr(8), Body: body}
+	return domain.Draft{Rating: ptr(8), Body: body, PhotosShown: true}
 }
 
 func bodyReason(t *testing.T, err error, reason string) {
@@ -165,6 +165,12 @@ func TestReviewPhotos(t *testing.T) {
 	released(a)
 	if w.review.PublicBody != withPhotos(c).Body {
 		t.Fatalf("public text: %q", w.review.PublicBody)
+	}
+	// An app opened before photos existed drops them all from the text without the author's wish.
+	outdated, stored := withPhotos(), w.review
+	outdated.PhotosShown = false
+	if err := save(outdated); !errors.Is(err, contract.ErrOutdatedClient) || w.review.Body != stored.Body || w.review.Revision != stored.Revision || len(w.released) != 0 {
+		t.Fatalf("an outdated app removed the photos: %v, %q", err, w.review.Body)
 	}
 	// Removed from the draft only, then the whole review goes.
 	if err := save(withPhotos()); err != nil {

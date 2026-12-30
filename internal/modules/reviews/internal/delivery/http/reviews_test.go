@@ -42,6 +42,13 @@ func TestMapReviewErrorReason(t *testing.T) {
 			t.Fatalf("%s: %+v", reason, httpErr)
 		}
 	}
+	// Old apps show the message as is only when no field is named.
+	for locale, text := range map[i18n.Locale]string{i18n.RU: "Обновите страницу", i18n.EN: "Reload the page"} {
+		if !errors.As(outdatedClientError(locale), &httpErr) || httpErr.Status != http.StatusUnprocessableEntity || httpErr.Code != "CLIENT_OUTDATED" ||
+			httpErr.Details != nil || !strings.HasPrefix(httpErr.Message, text) {
+			t.Fatalf("%s: want 422 CLIENT_OUTDATED: %+v", locale, httpErr)
+		}
+	}
 	if !errors.As(mapReviewError(contract.ErrRevisionConflict), &httpErr) || httpErr.Status != http.StatusConflict || httpErr.Code != "REVISION_CONFLICT" {
 		t.Fatalf("want 409 REVISION_CONFLICT: %+v", httpErr)
 	}

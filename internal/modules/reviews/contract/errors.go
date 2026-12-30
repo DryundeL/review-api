@@ -10,6 +10,8 @@ var (
 	ErrForbidden       = errors.New("forbidden")
 	// ErrRevisionConflict: the expected revision is no longer current.
 	ErrRevisionConflict = errors.New("revision conflict")
+	// ErrOutdatedClient: the client cannot show photos and would drop them from the text.
+	ErrOutdatedClient = errors.New("outdated client")
 )
 
 // FieldError names the rejected field and an optional stable reason. Both are fixed tokens, never raw input.

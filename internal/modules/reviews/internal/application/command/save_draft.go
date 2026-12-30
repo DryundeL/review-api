@@ -41,6 +41,9 @@ func (h *SaveDraftHandler) Handle(ctx context.Context, reviewID, authorID uuid.U
 			return err
 		}
 		draftPhotos, publicPhotos := domain.BodyPhotoIDs(item.Body), domain.BodyPhotoIDs(item.PublicBody)
+		if !draft.PhotosShown && len(draftPhotos) > 0 && len(domain.BodyPhotoIDs(draft.Body)) == 0 {
+			return contract.ErrOutdatedClient
+		}
 		draft.Photos, err = attachPhotos(txCtx, h.photos, authorID, draft.Body, active, slices.Concat(draftPhotos, publicPhotos))
 		if err != nil {
 			return err

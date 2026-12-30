@@ -256,7 +256,7 @@ func TestReviewEditorIntegration(t *testing.T) {
 	revision := int64(3)
 	saveBody := func(body string) {
 		t.Helper()
-		if _, err := save.Handle(ctx, newID, author, revision, domain.Draft{Rating: &r8, Body: body}); err != nil {
+		if _, err := save.Handle(ctx, newID, author, revision, domain.Draft{Rating: &r8, Body: body, PhotosShown: true}); err != nil {
 			t.Fatal(err)
 		}
 		revision++

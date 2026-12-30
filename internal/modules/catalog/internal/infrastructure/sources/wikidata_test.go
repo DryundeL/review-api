@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -224,12 +225,72 @@ func TestWikidataRefusals(t *testing.T) {
 }
 
 func TestPosterThatDoesNotExist(t *testing.T) {
-	s := wikimediaServer(t, nil)
-	empty := httptest.NewServer(http.RedirectHandler("https://example.org/none.png", http.StatusTemporaryRedirect))
-	defer empty.Close()
-	s.posters = empty.URL
-	if item := accepted(t, s, domain.SiteKinopoisk, "535341"); item.PosterURL != "" {
-		t.Errorf("poster %q", item.PosterURL)
+	for name, handler := range map[string]http.Handler{
+		"redirect": http.RedirectHandler("https://example.org/none.png", http.StatusTemporaryRedirect),
+		"a page":   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Content-Type", "text/html") }),
+	} {
+		s := wikimediaServer(t, nil)
+		empty := httptest.NewServer(handler)
+		s.posters = empty.URL
+		if item := accepted(t, s, domain.SiteKinopoisk, "535341"); item.PosterURL != "" {
+			t.Errorf("%s: %q", name, item.PosterURL)
+		}
+		empty.Close()
+	}
+}
+
+// A book is the same row of the catalog only while Open Library is read, so its silence
+// must not add the book under another number.
+func TestSilenceOfASourceIsNotAnAnswer(t *testing.T) {
+	answers := savedAnswers(t)
+	for name, broken := range map[string]func(r *http.Request) bool{
+		"wikidata":     func(r *http.Request) bool { return r.URL.Path == "/sparql" },
+		"open library": func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/works/") },
+	} {
+		s := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if broken(r) {
+				if r.URL.Path != "/sparql" {
+					w.WriteHeader(http.StatusBadGateway)
+				}
+				_, _ = io.WriteString(w, "{}")
+				return
+			}
+			_, _ = w.Write(answers[answerKey(r, body)])
+		})
+		_, err := s.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteWikipediaRU, ID: "Мастер и Маргарита"})
+		if !errors.Is(err, contract.ErrSourceUnavailable) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Two items may carry one number; everybody must get the same one of them.
+func TestNumberOfTwoItems(t *testing.T) {
+	s := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"results":{"bindings":[
+			{"i":{"value":"http://www.wikidata.org/entity/Q1000"}},
+			{"i":{"value":"http://www.wikidata.org/entity/Q595"}},
+			{"i":{"value":"http://www.wikidata.org/entity/Q700"}}]}}`)
+	})
+	item, err := s.itemByNumber(context.Background(), domain.SourceLink{Site: domain.SiteIMDb, ID: "tt1675434"})
+	if item != "Q595" || err != nil {
+		t.Errorf("%q %v", item, err)
+	}
+}
+
+func TestFilmThatIsNotOutYet(t *testing.T) {
+	s := wikimediaServer(t, func(rows []any) []any {
+		for _, row := range rows {
+			if fact := row.(map[string]any); fact["k"].(map[string]any)["value"] == "P577" {
+				fact["v"].(map[string]any)["value"] = "2999-05-17T00:00:00Z"
+			}
+		}
+		return rows
+	})
+	draft, err := s.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteKinopoisk, ID: "535341"})
+	if err != nil || draft.Info.ReleaseStatus != "announced" {
+		t.Errorf("%+v %v", draft.Info, err)
 	}
 }
 
@@ -276,6 +337,14 @@ func TestKindOfFacts(t *testing.T) {
 	} {
 		if got, err := tc.facts.kind(); got != tc.want || err != nil {
 			t.Errorf("%s: %q %v", name, got, err)
+		}
+	}
+}
+
+func TestAdultKind(t *testing.T) {
+	for _, class := range adultClasses {
+		if _, err := (facts{values: map[string][]string{"P31": {"Q11424", class}}}).kind(); reasonOf(err) != contract.ReasonAdult {
+			t.Errorf("%s: %v", class, err)
 		}
 	}
 }

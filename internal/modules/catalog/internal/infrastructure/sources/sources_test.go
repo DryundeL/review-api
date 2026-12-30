@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,7 +43,7 @@ func accepted(t *testing.T, s *Sources, site domain.Site, id string) domain.Medi
 	t.Helper()
 	draft, err := s.Fetch(context.Background(), domain.SourceLink{Site: site, ID: id})
 	if err != nil {
-		t.Fatalf("%s %s: %v", site, id, err)
+		t.Fatalf("%s %s: %v %s", site, id, err, reasonOf(err))
 	}
 	item, err := domain.NewImported(draft)
 	if err != nil {
@@ -132,6 +133,21 @@ func TestShikimoriTitles(t *testing.T) {
 	}
 }
 
+func TestShikimoriTitleWithoutTranslations(t *testing.T) {
+	bare := accepted(t, shikimoriServer(t, func(title map[string]any) { title["english"] = "" }), domain.SiteMALAnime, "199")
+	if bare.OriginalTitle != "Sen to Chihiro no Kamikakushi" {
+		t.Errorf("original title %q", bare.OriginalTitle)
+	}
+	novel := accepted(t, shikimoriServer(t, func(title map[string]any) {
+		for _, role := range title["personRoles"].([]any) {
+			role.(map[string]any)["person"].(map[string]any)["russian"] = ""
+		}
+	}), domain.SiteMALManga, "9115")
+	if !slices.Equal(novel.Info.Authors, []string{"Isuna Hasekura"}) {
+		t.Errorf("authors %v", novel.Info.Authors)
+	}
+}
+
 func TestShikimoriRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(map[string]any)
@@ -192,6 +208,25 @@ func TestSteamGames(t *testing.T) {
 	}
 }
 
+func TestSteamGameThatIsNotOutYet(t *testing.T) {
+	for name, release := range map[string]string{
+		"a date ahead": `{"steam_release_date":32503680000}`, "no date": `{"is_coming_soon":true}`,
+	} {
+		s := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"response":{"store_items":[{"id":7,"success":1,"type":0,"name":"Later",
+				"platforms":{"mac":true},"release":`+release+`}]}}`)
+		})
+		item := accepted(t, s, domain.SiteSteam, "7")
+		if item.Info.ReleaseStatus != "announced" || !slices.Equal(item.Info.Platforms, []string{"mac"}) {
+			t.Errorf("%s: %+v", name, item.Info)
+		}
+	}
+	empty := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"response":{}}`) })
+	if _, err := empty.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteSteam, ID: "7"}); !errors.Is(err, contract.ErrSourceUnavailable) {
+		t.Errorf("no items: %v", err)
+	}
+}
+
 func TestOpenLibraryBooks(t *testing.T) {
 	pages := map[string]string{
 		"/books/OL7353617M.json": string(saved(t, "ol_OL7353617M.json")),
@@ -202,6 +237,9 @@ func TestOpenLibraryBooks(t *testing.T) {
 		"/works/OL3W.json":       `{"type":{"key":"/type/redirect"},"location":"https://evil.example/works/OL45804W"}`,
 		"/works/OL4W.json":       `{"type":{"key":"/type/delete"}}`,
 		"/works/OL5W.json":       `{"type":{"key":"/type/work"},"title":"Bare","authors":[{"author":{"key":"/authors/OL9A"}}],"covers":[-1]}`,
+		"/works/OL6W.json":       `{"type":{"key":"/type/work"},"title":"Odd","authors":[{"author":{"key":"/people/1"}}]}`,
+		"/books/OL1M.json":       `{"type":{"key":"/type/edition"},"title":"No work"}`,
+		"/books/OL2M.json":       `{"type":{"key":"/type/edition"},"title":"Odd work","works":[{"key":"/works/../OL5W"}]}`,
 	}
 	s := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		page, ok := pages[r.URL.Path]
@@ -225,6 +263,14 @@ func TestOpenLibraryBooks(t *testing.T) {
 	if bare := accepted(t, s, domain.SiteOpenLibraryWork, "OL5W"); bare.PosterURL != "" || len(bare.Info.Authors) != 0 {
 		t.Errorf("bare %+v", bare)
 	}
+	if odd := accepted(t, s, domain.SiteOpenLibraryWork, "OL6W"); len(odd.Info.Authors) != 0 {
+		t.Errorf("odd %+v", odd.Info)
+	}
+	for _, id := range []string{"OL1M", "OL2M"} {
+		if _, err := s.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteOpenLibraryBook, ID: id}); reasonOf(err) != contract.ReasonNotFound {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
 	for _, id := range []string{"OL2W", "OL3W", "OL4W", "OL404W"} {
 		if _, err := s.Fetch(context.Background(), domain.SourceLink{Site: domain.SiteOpenLibraryWork, ID: id}); reasonOf(err) != contract.ReasonNotFound {
 			t.Errorf("%s: %v", id, err)
@@ -246,15 +292,20 @@ func TestGenresOf(t *testing.T) {
 
 func TestBrokenAnswers(t *testing.T) {
 	link := domain.SourceLink{Site: domain.SiteMALAnime, ID: "5114"}
+	title := saved(t, "anime_5114.json")
+	// Both answers are good titles, so only the rule itself can refuse them.
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(title) }))
+	defer elsewhere.Close()
+	large := append(slices.Clone(title), bytes.Repeat([]byte(" "), maxResponseSize)...)
 	for name, handler := range map[string]http.HandlerFunc{
 		"redirect": func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "http://127.0.0.1:1/", http.StatusFound)
+			http.Redirect(w, r, elsewhere.URL, http.StatusFound)
 		},
 		"error":     func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
 		"html":      func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html></html>") },
 		"half":      func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"data":{"titles":[`) },
 		"no data":   func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"errors":[{}]}`) },
-		"too large": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, maxResponseSize+1)) },
+		"too large": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(large) },
 	} {
 		if _, err := serve(t, handler).Fetch(context.Background(), link); !errors.Is(err, contract.ErrSourceUnavailable) {
 			t.Errorf("%s: %v", name, err)

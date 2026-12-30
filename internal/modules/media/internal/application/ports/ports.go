@@ -21,11 +21,16 @@ type ImageRecord struct {
 
 type ImageWriter interface {
 	Insert(ctx context.Context, item ImageRecord) error
-	// LockUnattached locks up to limit unattached rows created before cutoff (SKIP LOCKED). Requires a TX.
+	// LockUnattached locks up to limit rows that nothing uses and that were created, or released
+	// by their last user, before cutoff (SKIP LOCKED). Requires a TX.
 	LockUnattached(ctx context.Context, cutoff time.Time, limit int) ([]ImageRecord, error)
 	DeleteByIDs(ctx context.Context, ids []uuid.UUID) error
 	// Attach marks the owner's images as used and returns those found. Idempotent; joins the caller's TX.
 	Attach(ctx context.Context, ownerID uuid.UUID, ids []uuid.UUID) ([]ImageRecord, error)
+	// Release undoes Attach; other ids are ignored. Joins the caller's TX.
+	Release(ctx context.Context, ownerID uuid.UUID, ids []uuid.UUID) error
+	// MarkRemoved bars the image from use and returns its storage key. Idempotent; joins the caller's TX.
+	MarkRemoved(ctx context.Context, id uuid.UUID) (string, error)
 }
 
 // FileStore persists image bytes under a server-generated key.

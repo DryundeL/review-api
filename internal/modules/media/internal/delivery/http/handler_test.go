@@ -56,6 +56,23 @@ func (r *fakeRepo) Attach(context.Context, uuid.UUID, []uuid.UUID) ([]ports.Imag
 	return nil, nil
 }
 
+func (r *fakeRepo) Release(context.Context, uuid.UUID, []uuid.UUID) error { return nil }
+
+func (r *fakeRepo) MarkRemoved(_ context.Context, id uuid.UUID) (string, error) {
+	for _, item := range r.items {
+		if item.ID == id {
+			return item.StorageKey, nil
+		}
+	}
+	return "", contract.ErrNotFound
+}
+
+type fakeTx struct{}
+
+func (fakeTx) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 type fakeQuota struct{ allow bool }
 
 func (q fakeQuota) Allow(context.Context, uuid.UUID) (bool, error) { return q.allow, nil }
@@ -83,7 +100,8 @@ func newEnv(t *testing.T, allow bool) env {
 			return next(c)
 		}
 	}
-	Register(e.Group("/v1"), NewHandler(upload, fakeUsers{}, "/storage/"), auth)
+	remove := command.NewRemoveImageHandler(repo, storage.NewLocalStore(dir), fakeTx{})
+	Register(e.Group("/v1"), NewHandler(upload, remove, fakeUsers{}, "/storage/"), auth, httpserver.AdminToken(adminToken))
 	return env{e: e, repo: repo, dir: dir}
 }
 
@@ -225,5 +243,44 @@ func TestUploadImageRemovesFileWhenInsertFails(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(en.dir, "images")); len(entries) != 0 {
 		t.Fatalf("orphan file left: %v", entries)
+	}
+}
+
+const adminToken = "test-admin-token-of-at-least-32-characters"
+
+func TestAdminRemovesImage(t *testing.T) {
+	en := newEnv(t, true)
+	body, contentType := multipartBody(t, "file", "a.png", "image/png", pngWithText(t))
+	if rec := en.do(t, body, contentType, true); rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d", rec.Code)
+	}
+	image := en.repo.items[0]
+	file := filepath.Join(en.dir, image.StorageKey)
+	remove := func(id, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodDelete, "/v1/admin/media/images/"+id, nil)
+		req.Header.Set(echo.HeaderAuthorization, "Bearer test")
+		req.Header.Set(httpserver.AdminTokenHeader, token)
+		rec := httptest.NewRecorder()
+		en.e.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := remove(image.ID.String(), "wrong"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("without the admin token: %d", rec.Code)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("a refused request must keep the file: %v", err)
+	}
+	for _, id := range []string{"x", "../x", uuid.NewString()} {
+		if rec := remove(id, adminToken); rec.Code != http.StatusNotFound {
+			t.Fatalf("%q: %d", id, rec.Code)
+		}
+	}
+	for range 2 {
+		if rec := remove(image.ID.String(), adminToken); rec.Code != http.StatusNoContent {
+			t.Fatalf("remove: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("the file is still there: %v", err)
 	}
 }

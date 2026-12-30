@@ -89,6 +89,16 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		YooKassaSecretKey: cfg.App.YooKassaSecretKey,
 		MiniAppURL:        cfg.App.MiniAppURL,
 	})
+	mediaMod := media.New(media.Dependencies{
+		Pool:           pool,
+		Redis:          rdb,
+		Auth:           authMod.Middlewares.Bearer,
+		Admin:          admin,
+		Users:          usersMod,
+		StorageDir:     cfg.App.MediaStorageDir,
+		PublicPrefix:   cfg.App.MediaPublicPrefix,
+		UploadsPerHour: cfg.App.MediaUploadsPerHour,
+	})
 	reviewsMod := reviews.New(reviews.Dependencies{
 		Pool:                pool,
 		Redis:               rdb,
@@ -141,15 +151,6 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		},
 	})
 	usersMod.SetCosmetics(gamificationMod)
-	mediaMod := media.New(media.Dependencies{
-		Pool:           pool,
-		Redis:          rdb,
-		Auth:           authMod.Middlewares.Bearer,
-		Users:          usersMod,
-		StorageDir:     cfg.App.MediaStorageDir,
-		PublicPrefix:   cfg.App.MediaPublicPrefix,
-		UploadsPerHour: cfg.App.MediaUploadsPerHour,
-	})
 	listsMod := lists.New(lists.Dependencies{
 		Pool:           pool,
 		Redis:          rdb,

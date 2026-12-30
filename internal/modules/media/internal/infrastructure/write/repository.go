@@ -49,11 +49,20 @@ func (r *Repository) LockUnattached(ctx context.Context, cutoff time.Time, limit
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT id, owner_id, storage_key, content_type, size_bytes, width, height, created_at
-		FROM media_images
-		WHERE attached_at IS NULL AND created_at < $1
+		FROM media_images m
+		WHERE attached_at IS NULL AND COALESCE(released_at, created_at) < $1
+			-- One user may put the same upload in several places, and only one of them released it.
+			AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = m.owner_id AND u.avatar_image_id = m.id)
+			AND NOT EXISTS (SELECT 1 FROM list_template_items i WHERE i.image_id = m.id)
+			AND NOT EXISTS (SELECT 1 FROM list_template_versions v
+				JOIN list_template_version_items i ON i.version_id = v.id
+				WHERE v.author_id = m.owner_id AND i.image_url LIKE '%/' || m.storage_key)
+			AND NOT EXISTS (SELECT 1 FROM battle_options o WHERE o.image_id = m.id)
+			AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.author_id = m.owner_id
+				AND (r.body LIKE '%' || m.id || '%' OR r.draft_body LIKE '%' || m.id || '%'))
 		ORDER BY created_at
 		LIMIT $2
-		FOR UPDATE SKIP LOCKED`, cutoff, limit)
+		FOR UPDATE OF m SKIP LOCKED`, cutoff, limit)
 	if err != nil {
 		return nil, fmt.Errorf("lock unattached images: %w", err)
 	}
@@ -81,8 +90,8 @@ func (r *Repository) DeleteByIDs(ctx context.Context, ids []uuid.UUID) error {
 
 func (r *Repository) Attach(ctx context.Context, ownerID uuid.UUID, ids []uuid.UUID) ([]ports.ImageRecord, error) {
 	const query = `
-		UPDATE media_images SET attached_at = COALESCE(attached_at, NOW())
-		WHERE owner_id = $1 AND id = ANY($2)
+		UPDATE media_images SET attached_at = COALESCE(attached_at, NOW()), released_at = NULL
+		WHERE owner_id = $1 AND id = ANY($2) AND removed_at IS NULL
 		RETURNING id, owner_id, storage_key, content_type, size_bytes, width, height, created_at`
 	var (
 		rows pgx.Rows
@@ -103,6 +112,45 @@ func (r *Repository) Attach(ctx context.Context, ownerID uuid.UUID, ids []uuid.U
 		return nil, fmt.Errorf("attach images: %w", err)
 	}
 	return items, nil
+}
+
+func (r *Repository) Release(ctx context.Context, ownerID uuid.UUID, ids []uuid.UUID) error {
+	const query = `
+		UPDATE media_images SET attached_at = NULL, released_at = NOW()
+		WHERE owner_id = $1 AND id = ANY($2) AND attached_at IS NOT NULL`
+	var err error
+	if tx, ok := transaction.TxFromContext(ctx); ok {
+		_, err = tx.Exec(ctx, query, ownerID, ids)
+	} else if r != nil && r.pool != nil {
+		_, err = r.pool.Exec(ctx, query, ownerID, ids)
+	} else {
+		return contract.ErrInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("release images: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) MarkRemoved(ctx context.Context, id uuid.UUID) (string, error) {
+	const query = `
+		UPDATE media_images SET removed_at = COALESCE(removed_at, NOW())
+		WHERE id = $1 RETURNING storage_key`
+	var row pgx.Row
+	if tx, ok := transaction.TxFromContext(ctx); ok {
+		row = tx.QueryRow(ctx, query, id)
+	} else if r != nil && r.pool != nil {
+		row = r.pool.QueryRow(ctx, query, id)
+	} else {
+		return "", contract.ErrInvalid
+	}
+	var key string
+	if err := row.Scan(&key); errors.Is(err, pgx.ErrNoRows) {
+		return "", contract.ErrNotFound
+	} else if err != nil {
+		return "", fmt.Errorf("mark image removed: %w", err)
+	}
+	return key, nil
 }
 
 func scanImage(row pgx.CollectableRow) (ports.ImageRecord, error) {

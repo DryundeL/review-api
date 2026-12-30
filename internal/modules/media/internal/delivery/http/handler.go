@@ -29,12 +29,13 @@ type UserResolver interface {
 
 type Handler struct {
 	upload       *command.UploadImageHandler
+	remove       *command.RemoveImageHandler
 	users        UserResolver
 	publicPrefix string
 }
 
-func NewHandler(upload *command.UploadImageHandler, users UserResolver, publicPrefix string) *Handler {
-	return &Handler{upload: upload, users: users, publicPrefix: strings.TrimRight(publicPrefix, "/")}
+func NewHandler(upload *command.UploadImageHandler, remove *command.RemoveImageHandler, users UserResolver, publicPrefix string) *Handler {
+	return &Handler{upload: upload, remove: remove, users: users, publicPrefix: strings.TrimRight(publicPrefix, "/")}
 }
 
 type imageResponse struct {
@@ -62,6 +63,18 @@ func (h *Handler) UploadImage(c echo.Context) error {
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
 	return c.JSON(http.StatusCreated, h.response(rec))
+}
+
+// RemoveImage takes any uploaded image down (admin).
+func (h *Handler) RemoveImage(c echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return mapError(contract.ErrNotFound)
+	}
+	if err := h.remove.Handle(c.Request().Context(), id); err != nil {
+		return mapError(err)
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *Handler) response(rec ports.ImageRecord) imageResponse {
@@ -151,6 +164,8 @@ func mapError(err error) error {
 		}
 	case errors.Is(err, contract.ErrInvalid):
 		return validation("file")
+	case errors.Is(err, contract.ErrNotFound):
+		return httperr.New(http.StatusNotFound, "NOT_FOUND", "image not found")
 	case errors.Is(err, contract.ErrQuotaExceeded):
 		return httperr.New(http.StatusTooManyRequests, "RATE_LIMITED", "too many uploads")
 	default:

@@ -29,6 +29,7 @@ type Dependencies struct {
 	Pool           *pgxpool.Pool
 	Redis          *redis.Client
 	Auth           echo.MiddlewareFunc
+	Admin          echo.MiddlewareFunc
 	Users          UserResolver
 	StorageDir     string
 	PublicPrefix   string
@@ -39,20 +40,27 @@ type Module struct {
 	upload       *command.UploadImageHandler
 	collect      *command.CollectUnattachedHandler
 	attach       *command.AttachImagesHandler
+	release      *command.ReleaseImagesHandler
+	remove       *command.RemoveImageHandler
 	users        UserResolver
 	auth         echo.MiddlewareFunc
+	admin        echo.MiddlewareFunc
 	publicPrefix string
 }
 
 func New(deps Dependencies) *Module {
 	repo := write.NewRepository(deps.Pool)
 	files := storage.NewLocalStore(deps.StorageDir)
+	tx := transaction.NewPgxManager(deps.Pool)
 	return &Module{
 		upload:       command.NewUploadImageHandler(repo, files, quota.NewRedis(deps.Redis, deps.UploadsPerHour, time.Hour)),
-		collect:      command.NewCollectUnattachedHandler(repo, files, transaction.NewPgxManager(deps.Pool), UnattachedTTL),
+		collect:      command.NewCollectUnattachedHandler(repo, files, tx, UnattachedTTL),
 		attach:       command.NewAttachImagesHandler(repo, deps.PublicPrefix),
+		release:      command.NewReleaseImagesHandler(repo),
+		remove:       command.NewRemoveImageHandler(repo, files, tx),
 		users:        deps.Users,
 		auth:         deps.Auth,
+		admin:        deps.Admin,
 		publicPrefix: deps.PublicPrefix,
 	}
 }
@@ -67,11 +75,17 @@ func (m *Module) AttachImages(ctx context.Context, ownerID uuid.UUID, ids []uuid
 	return m.attach.Handle(ctx, ownerID, ids)
 }
 
+// ReleaseImages tells that the owner's images lost a user: the worker removes them a day later
+// unless something else still shows them. Joins the caller's transaction; other ids are ignored.
+func (m *Module) ReleaseImages(ctx context.Context, ownerID uuid.UUID, ids []uuid.UUID) error {
+	return m.release.Handle(ctx, ownerID, ids)
+}
+
 // CollectUnattached removes one batch of expired unattached uploads (worker job).
 func (m *Module) CollectUnattached(ctx context.Context, batch int) (int, error) {
 	return m.collect.Handle(ctx, batch)
 }
 
 func (m *Module) RegisterHTTP(g *echo.Group) {
-	mediahttp.Register(g, mediahttp.NewHandler(m.upload, m.users, m.publicPrefix), m.auth)
+	mediahttp.Register(g, mediahttp.NewHandler(m.upload, m.remove, m.users, m.publicPrefix), m.auth, m.admin)
 }

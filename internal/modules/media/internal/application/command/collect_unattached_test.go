@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"review-api/internal/modules/media/contract"
 	"review-api/internal/modules/media/internal/application/ports"
 )
 
@@ -42,6 +43,17 @@ func (r *gcRepo) Attach(_ context.Context, _ uuid.UUID, ids []uuid.UUID) ([]port
 func (r *gcRepo) DeleteByIDs(_ context.Context, ids []uuid.UUID) error {
 	r.deleted = append(r.deleted, ids...)
 	return nil
+}
+
+func (r *gcRepo) Release(context.Context, uuid.UUID, []uuid.UUID) error { return nil }
+
+func (r *gcRepo) MarkRemoved(_ context.Context, id uuid.UUID) (string, error) {
+	for _, it := range r.items {
+		if it.ID == id {
+			return it.StorageKey, nil
+		}
+	}
+	return "", contract.ErrNotFound
 }
 
 type gcFiles struct {

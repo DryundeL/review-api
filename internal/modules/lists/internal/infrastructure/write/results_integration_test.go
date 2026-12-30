@@ -43,7 +43,7 @@ func TestResultCommandsIntegration(t *testing.T) {
 		doom: {ID: doom, Type: "game", Title: "Doom", PosterURL: "https://cdn.example/doom.jpg"},
 	}
 	createTpl := command.NewCreateTemplateHandler(repo, anyType{}, tx, 10)
-	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx)
+	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, nil, tx)
 	stateTpl := command.NewTemplateStateHandler(repo, catalog, tx)
 	results := command.NewResultHandler(repo, testPublisher(pool), tx, 10)
 	get := query.NewGetResultHandler(read.NewRepository(pool))

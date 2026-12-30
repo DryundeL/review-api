@@ -44,15 +44,30 @@ type SaveTemplateInput struct {
 }
 
 type SaveTemplateHandler struct {
-	repo    ports.TemplateWriter
-	catalog ports.Catalog
-	images  ports.Images
-	types   ports.Types
-	tx      transaction.Manager
+	repo     ports.TemplateWriter
+	catalog  ports.Catalog
+	images   ports.Images
+	types    ports.Types
+	ultimate ports.Ultimate
+	tx       transaction.Manager
 }
 
-func NewSaveTemplateHandler(repo ports.TemplateWriter, catalog ports.Catalog, images ports.Images, types ports.Types, tx transaction.Manager) *SaveTemplateHandler {
-	return &SaveTemplateHandler{repo: repo, catalog: catalog, images: images, types: types, tx: tx}
+// isUltimate decides on the size of a template; a nil lookup means an ordinary author.
+func isUltimate(ctx context.Context, ultimate ports.Ultimate, authorID uuid.UUID) (bool, error) {
+	if ultimate == nil {
+		return false, nil
+	}
+	active, err := ultimate.IsUltimate(ctx, authorID)
+	if err != nil {
+		return false, fmt.Errorf("ultimate lookup: %w", err)
+	}
+	return active, nil
+}
+
+func NewSaveTemplateHandler(
+	repo ports.TemplateWriter, catalog ports.Catalog, images ports.Images, types ports.Types, ultimate ports.Ultimate, tx transaction.Manager,
+) *SaveTemplateHandler {
+	return &SaveTemplateHandler{repo: repo, catalog: catalog, images: images, types: types, ultimate: ultimate, tx: tx}
 }
 
 // Handle replaces the working state of the author's template and bumps its revision.
@@ -68,6 +83,14 @@ func (h *SaveTemplateHandler) Handle(ctx context.Context, id, authorID uuid.UUID
 	if len(in.Tiers) > domain.MaxTiers {
 		return domain.Template{}, contract.Field("tiers", contract.ReasonTooMany)
 	}
+	// Asked before the transaction, which must not wait for a second connection.
+	sizeAllowed := domain.CheckFreeSize(len(in.Items), len(in.Tiers), 0, 0) == nil
+	if !sizeAllowed {
+		var err error
+		if sizeAllowed, err = isUltimate(ctx, h.ultimate, authorID); err != nil {
+			return domain.Template{}, err
+		}
+	}
 	// Catalog data of new items is fetched before the row lock is taken.
 	works, err := h.newWorks(ctx, in.Items)
 	if err != nil {
@@ -81,6 +104,11 @@ func (h *SaveTemplateHandler) Handle(ctx context.Context, id, authorID uuid.UUID
 		}
 		if tpl.Revision != in.Revision {
 			return contract.ErrRevisionConflict
+		}
+		if !sizeAllowed {
+			if err := domain.CheckFreeSize(len(in.Items), len(in.Tiers), len(tpl.Items), len(tpl.Tiers)); err != nil {
+				return err
+			}
 		}
 		content, err := h.content(txCtx, tpl, in, works)
 		if err != nil {

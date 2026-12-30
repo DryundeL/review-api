@@ -81,7 +81,7 @@ func TestTemplateTextLimits(t *testing.T) {
 		{"title newline", TemplateContent{Title: "a\nb"}, "title", contract.ReasonInvalid},
 		{"description 2001", TemplateContent{Description: strings.Repeat("d", 2001)}, "description", contract.ReasonTooLong},
 		{"item title 151", TemplateContent{Items: []Item{manual(strings.Repeat("x", 151))}}, "items.title", contract.ReasonTooLong},
-		{"51 items", TemplateContent{Items: make51()}, "items", contract.ReasonTooMany},
+		{"101 items", TemplateContent{Items: manuals(101)}, "items", contract.ReasonTooMany},
 	}
 	for _, tc := range cases {
 		tc.content.TypeCode, tc.content.Format = "game", FormatCollection
@@ -90,13 +90,13 @@ func TestTemplateTextLimits(t *testing.T) {
 	if err := tpl.Replace(TemplateContent{TypeCode: "game", Format: FormatCollection, Description: "line1\nline2\ttab"}); err != nil {
 		t.Fatalf("multiline description: %v", err)
 	}
-	if err := tpl.Replace(TemplateContent{TypeCode: "game", Format: FormatCollection, Items: make51()[:50]}); err != nil {
-		t.Fatalf("50 items: %v", err)
+	if err := tpl.Replace(TemplateContent{TypeCode: "game", Format: FormatCollection, Items: manuals(100)}); err != nil {
+		t.Fatalf("100 items: %v", err)
 	}
 }
 
-func make51() []Item {
-	out := make([]Item, 51)
+func manuals(n int) []Item {
+	out := make([]Item, n)
 	for i := range out {
 		out[i] = manual("item")
 	}
@@ -114,7 +114,7 @@ func TestTemplateTiers(t *testing.T) {
 		}
 		return out
 	}
-	for _, n := range []int{1, 10} {
+	for _, n := range []int{1, 20} {
 		c := base
 		c.Tiers = tiers(n)
 		if err := tpl.Replace(c); err != nil {
@@ -126,7 +126,7 @@ func TestTemplateTiers(t *testing.T) {
 	}
 	c := base
 	wantField(t, tpl.Replace(c), "tiers", contract.ReasonRequired)
-	c.Tiers = tiers(11)
+	c.Tiers = tiers(21)
 	wantField(t, tpl.Replace(c), "tiers", contract.ReasonTooMany)
 	c.Tiers = tiers(2)
 	c.Tiers[1].ID = c.Tiers[0].ID
@@ -280,3 +280,30 @@ func TestTemplateVisibilityModerationCopy(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestCheckFreeSize(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		items, tiers, storedItems, storedTiers int
+		field                                  string // empty: allowed
+	}{
+		{50, 10, 0, 0, ""},
+		{51, 1, 0, 0, "items"},
+		{1, 11, 0, 0, "tiers"},
+		{80, 1, 80, 1, ""},
+		{79, 1, 80, 1, ""},
+		{81, 1, 80, 1, "items"},
+		{60, 1, 50, 1, "items"},
+		{60, 13, 60, 12, "tiers"},
+	}
+	for _, tc := range cases {
+		err := CheckFreeSize(tc.items, tc.tiers, tc.storedItems, tc.storedTiers)
+		if tc.field == "" {
+			if err != nil {
+				t.Errorf("%+v: %v", tc, err)
+			}
+			continue
+		}
+		wantField(t, err, tc.field, contract.ReasonUltimateRequired)
+	}
+}

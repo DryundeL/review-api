@@ -44,7 +44,7 @@ func TestModerationIntegration(t *testing.T) {
 	tx := transaction.NewPgxManager(pool)
 	catalog := dbCatalog{halo: {ID: halo, Type: "game", Title: "Halo", PosterURL: "https://cdn.example/halo.jpg"}}
 	createTpl := command.NewCreateTemplateHandler(repo, anyType{}, tx, 10)
-	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx)
+	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, nil, tx)
 	stateTpl := command.NewTemplateStateHandler(repo, catalog, tx)
 	results := command.NewResultHandler(repo, testPublisher(pool), tx, 10)
 	reports := command.NewReportHandler(reader, reader, repo, anyReason{})

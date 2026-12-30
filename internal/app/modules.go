@@ -162,6 +162,7 @@ func WireModules(cfg *config.Config, pool *pgxpool.Pool, rdb *redis.Client) Modu
 		Catalog:        catalogMod,
 		Images:         mediaMod,
 		Reviews:        reviewsMod,
+		Ultimate:       billingMod,
 		TemplateQuota:  cfg.App.ListsTemplateQuota,
 		ResultQuota:    cfg.App.ListsResultQuota,
 		ReportsPerHour: cfg.App.ListsReportsPerHour,

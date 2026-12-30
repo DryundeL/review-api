@@ -10,6 +10,11 @@ import (
 	"review-api/internal/modules/lists/internal/domain"
 )
 
+// Ultimate tells whether a user has the paid subscription.
+type Ultimate interface {
+	IsUltimate(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
 // TemplateWriter persists the working state of templates. Methods run in the caller's
 // transaction when the context carries one.
 type TemplateWriter interface {

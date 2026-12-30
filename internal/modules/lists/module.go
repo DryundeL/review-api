@@ -50,15 +50,20 @@ type ReviewDictionaries interface {
 	RequireActiveReportReason(ctx context.Context, code string) error
 }
 
+// UltimateLookup is the billing module.
+type UltimateLookup = ports.Ultimate
+
 type Dependencies struct {
-	Pool           *pgxpool.Pool
-	Redis          *redis.Client
-	Auth           echo.MiddlewareFunc
-	Admin          echo.MiddlewareFunc
-	Users          UserResolver
-	Catalog        CatalogLookup
-	Images         ImageAttacher
-	Reviews        ReviewDictionaries
+	Pool    *pgxpool.Pool
+	Redis   *redis.Client
+	Auth    echo.MiddlewareFunc
+	Admin   echo.MiddlewareFunc
+	Users   UserResolver
+	Catalog CatalogLookup
+	Images  ImageAttacher
+	Reviews ReviewDictionaries
+	// Ultimate lifts the free limits of authors with the subscription.
+	Ultimate       UltimateLookup
 	TemplateQuota  int
 	ResultQuota    int
 	ReportsPerHour int
@@ -96,9 +101,9 @@ func New(deps Dependencies) *Module {
 	return &Module{
 		refs:           reader,
 		createTemplate: command.NewCreateTemplateHandler(writer, types, tx, deps.TemplateQuota),
-		saveTemplate:   command.NewSaveTemplateHandler(writer, catalog, imagesAdapter{deps.Images}, types, tx),
+		saveTemplate:   command.NewSaveTemplateHandler(writer, catalog, imagesAdapter{deps.Images}, types, deps.Ultimate, tx),
 		templateState:  command.NewTemplateStateHandler(writer, catalog, tx),
-		copyTemplate:   command.NewCopyTemplateHandler(writer, tx, deps.TemplateQuota),
+		copyTemplate:   command.NewCopyTemplateHandler(writer, deps.Ultimate, tx, deps.TemplateQuota),
 		getTemplate:    query.NewGetTemplateHandler(reader),
 		results:        command.NewResultHandler(writer, pub, tx, deps.ResultQuota),
 		getResult:      query.NewGetResultHandler(reader),

@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
 	authcontract "review-api/internal/modules/auth/contract"
+	billingmodule "review-api/internal/modules/billing"
 	catalogmodule "review-api/internal/modules/catalog"
 	listsmodule "review-api/internal/modules/lists"
 	mediamodule "review-api/internal/modules/media"
@@ -123,6 +125,7 @@ func TestListsHTTPIntegration(t *testing.T) {
 	lists := listsmodule.New(listsmodule.Dependencies{
 		Pool: pool, Auth: auth, Admin: httpserver.AdminToken(adminToken), Users: users,
 		Catalog: catalog, Images: media, Reviews: reviews,
+		Ultimate: billingmodule.New(billingmodule.Dependencies{Pool: pool}),
 	})
 	e := echo.New()
 	e.HTTPErrorHandler = httpserver.ErrorHandler
@@ -226,7 +229,7 @@ func TestListsHTTPIntegration(t *testing.T) {
 	mustContain(save("alice", 1, 409), `"REVISION_CONFLICT"`)
 	check("POST", tplPath+"/publish", "alice", `{"visibility":"public"}`, 422)
 	check("POST", tplPath+"/publish", "alice", `{"revision":2,"visibility":"unlisted"}`, 200)
-	big := `{"revision":2,"title":"` + strings.Repeat("x", 130*1024) + `"}`
+	big := `{"revision":2,"title":"` + strings.Repeat("x", 260*1024) + `"}`
 	check("PUT", tplPath, "alice", big, 413)
 
 	// Guests see a published template without private fields; unlisted stays out of the section.
@@ -324,6 +327,57 @@ func TestListsHTTPIntegration(t *testing.T) {
 	if orphan.Template.ID != "" || orphan.CanCreateOwn {
 		t.Fatalf("result of a deleted template = %+v", orphan)
 	}
+
+	// 100 items and 20 tiers: only the author of the template needs the subscription.
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`INSERT INTO manga (id, title, info, poster_url)
+		SELECT gen_random_uuid(), 'big ' || g, '{"releaseStatus":"completed"}', 'https://cdn.example/b.jpg' FROM generate_series(1, 100) g`)
+	rows, err := pool.Query(ctx, `SELECT id::text FROM manga WHERE title LIKE 'big %'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	works, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The longest text a client can send: every emoji as two \u escapes.
+	long := func(n int) string { return strings.Repeat(`\ud83c\udfae`, n) }
+	bigItems := make([]string, len(works))
+	for i, id := range works {
+		bigItems[i] = `{"mediaObjectType":"manga","mediaObjectId":"` + id + `","title":"` + long(150) + `"}`
+	}
+	bigTiers := make([]string, 20)
+	for i := range bigTiers {
+		bigTiers[i] = `{"name":"` + long(30) + `","color":"#ff7f7f"}`
+	}
+	bigBody := `{"revision":1,"title":"` + long(150) + `","description":"` + long(2000) + `","tiers":[` + strings.Join(bigTiers, ",") +
+		`],"items":[` + strings.Join(bigItems, ",") + `]}`
+	var large listsObject
+	decode(check("POST", "/list-templates", "alice", `{"typeCode":"manga"}`, 201), &large)
+	largePath := "/list-templates/" + large.ID
+	mustContain(check("PUT", largePath, "alice", bigBody, 422), `"field":"items"`, `"reason":"ultimate_required"`)
+	exec(`INSERT INTO ultimate_payments (provider, payment_id, user_id, amount, currency, paid_at, expires_at)
+		VALUES ('yookassa', 'p1', $1, 9900, 'RUB', now() - interval '3 days', now() + interval '27 days')`, alice)
+	decode(check("PUT", largePath, "alice", bigBody, 200), &large)
+	if len(large.Items) != 100 || len(large.Tiers) != 20 {
+		t.Fatalf("big template: %d items, %d tiers", len(large.Items), len(large.Tiers))
+	}
+	check("POST", largePath+"/publish", "alice", `{"revision":2,"visibility":"public"}`, 200)
+
+	decode(check("POST", largePath+"/results", "bob", "", 201), &res)
+	resPath = "/list-results/" + res.ID
+	entries := make([]string, len(large.Items))
+	for i, item := range large.Items {
+		entries[i] = `{"itemId":"` + item.ID + `","tierId":"` + large.Tiers[19].ID + `","position":` + itoa(i+1) + `}`
+	}
+	check("PUT", resPath, "bob", `{"revision":1,"title":"Все","entries":[`+strings.Join(entries, ",")+`]}`, 200)
+	check("POST", resPath+"/publish", "bob", `{"revision":2,"visibility":"public"}`, 200)
+	check("POST", resPath+"/copy", "bob", "", 201)
 }
 
 func itoa(n int) string {

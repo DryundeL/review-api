@@ -30,6 +30,8 @@ const (
 	ReasonImmutable = "immutable"
 	ReasonInvalid   = "invalid"
 	ReasonMismatch  = "type_mismatch"
+	// ReasonUltimateRequired: the size is allowed only with the paid subscription.
+	ReasonUltimateRequired = "ultimate_required"
 )
 
 // FieldError names the rejected field, an optional index in a collection (-1 if none)

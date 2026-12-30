@@ -7,8 +7,8 @@ import (
 	"review-api/internal/http/httperr"
 )
 
-// maxWriteBodyBytes caps JSON writes: 50 items and 10 tiers with full-length text fit well below it.
-const maxWriteBodyBytes = "128K"
+// maxWriteBodyBytes caps JSON writes: 100 items and 20 tiers with full-length text fit below it.
+const maxWriteBodyBytes = "256K"
 
 // guestViews limits guest view requests (see ratelimit.GuestViews); nil adds no limit.
 func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.MiddlewareFunc, profileAccess ...echo.MiddlewareFunc) {

@@ -34,7 +34,7 @@ func publishedResult(t *testing.T, ctx context.Context, pool *pgxpool.Pool, auth
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err = command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx).Handle(ctx, tpl.ID, author,
+	tpl, err = command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, nil, tx).Handle(ctx, tpl.ID, author,
 		command.SaveTemplateInput{Revision: 1, Title: "Игры", Tiers: []command.TierInput{}, Items: []command.ItemInput{{MediaObject: workKey("game", work)}}})
 	if err != nil {
 		t.Fatal(err)

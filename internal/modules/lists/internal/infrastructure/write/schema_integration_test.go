@@ -60,7 +60,8 @@ func TestListsSchemaIntegration(t *testing.T) {
 	exec(`INSERT INTO list_template_items (template_id, id, position, title) VALUES ($1, $2, 1, 'Same'), ($1, $3, 2, 'Same')`, tplA, uuid.New(), uuid.New())
 	wantCode(checkViolation, `INSERT INTO list_template_items (template_id, id, position, image_id) VALUES ($1, $2, 3, $2)`, tplA, uuid.New())
 	wantCode(checkViolation, `INSERT INTO list_template_tiers (template_id, id, position, name, color) VALUES ($1, $2, 0, 'S', 'red')`, tplA, uuid.New())
-	wantCode(checkViolation, `INSERT INTO list_template_tiers (template_id, id, position, name, color) VALUES ($1, $2, 10, 'S', '#ffffff')`, tplA, uuid.New())
+	wantCode(checkViolation, `INSERT INTO list_template_tiers (template_id, id, position, name, color) VALUES ($1, $2, 20, 'S', '#ffffff')`, tplA, uuid.New())
+	wantCode(checkViolation, `INSERT INTO list_template_items (template_id, id, position, title) VALUES ($1, $2, 100, 'x')`, tplA, uuid.New())
 
 	// A published row needs a first publication date and a title.
 	wantCode(checkViolation, `UPDATE list_templates SET status = 'published' WHERE id = $1`, tplA)

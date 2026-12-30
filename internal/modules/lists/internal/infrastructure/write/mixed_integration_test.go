@@ -45,7 +45,7 @@ func TestMixedTemplateIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err = command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx).Handle(ctx, tpl.ID, author,
+	tpl, err = command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, nil, tx).Handle(ctx, tpl.ID, author,
 		command.SaveTemplateInput{Revision: 1, Title: "Всё подряд", Items: []command.ItemInput{{MediaObject: workKey("game", halo)}, {MediaObject: workKey("movie", dune)}}})
 	if err != nil {
 		t.Fatal(err)

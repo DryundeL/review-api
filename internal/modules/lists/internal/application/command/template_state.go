@@ -141,16 +141,17 @@ func (h *TemplateStateHandler) update(ctx context.Context, action string, id, au
 }
 
 type CopyTemplateHandler struct {
-	repo  ports.TemplateWriter
-	tx    transaction.Manager
-	quota int
+	repo     ports.TemplateWriter
+	ultimate ports.Ultimate
+	tx       transaction.Manager
+	quota    int
 }
 
-func NewCopyTemplateHandler(repo ports.TemplateWriter, tx transaction.Manager, quota int) *CopyTemplateHandler {
+func NewCopyTemplateHandler(repo ports.TemplateWriter, ultimate ports.Ultimate, tx transaction.Manager, quota int) *CopyTemplateHandler {
 	if quota < 1 {
 		quota = DefaultTemplateQuota
 	}
-	return &CopyTemplateHandler{repo: repo, tx: tx, quota: quota}
+	return &CopyTemplateHandler{repo: repo, ultimate: ultimate, tx: tx, quota: quota}
 }
 
 // Handle copies the author's own template into a new draft. Moderated templates cannot be copied.
@@ -158,14 +159,24 @@ func (h *CopyTemplateHandler) Handle(ctx context.Context, id, authorID uuid.UUID
 	if h == nil || h.repo == nil || h.tx == nil {
 		return domain.Template{}, contract.ErrInvalid
 	}
+	// The size is known only under the lock, and the transaction must not wait for a second connection.
+	ultimate, err := isUltimate(ctx, h.ultimate, authorID)
+	if err != nil {
+		return domain.Template{}, err
+	}
 	var cp domain.Template
-	err := h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+	err = h.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
 		if err := checkTemplateQuota(txCtx, h.repo, authorID, h.quota); err != nil {
 			return err
 		}
 		src, err := lockOwnTemplate(txCtx, h.repo, id, authorID)
 		if err != nil {
 			return err
+		}
+		if !ultimate {
+			if err := domain.CheckFreeSize(len(src.Items), len(src.Tiers), 0, 0); err != nil {
+				return err
+			}
 		}
 		cp, err = src.Copy(uuid.New(), time.Now())
 		if err != nil {

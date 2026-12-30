@@ -16,10 +16,25 @@ const (
 	MaxDescriptionLen = 2000
 	MaxItemTitleLen   = 150
 	MaxTierNameLen    = 30
-	MaxItems          = 50
+	MaxItems          = 100
 	MinTiers          = 1
-	MaxTiers          = 10
+	MaxTiers          = 20
+	// FreeItems and FreeTiers are the limits without the paid subscription.
+	FreeItems = 50
+	FreeTiers = 10
 )
+
+// CheckFreeSize limits a template whose author has no subscription. A bigger template left from
+// a past subscription may be edited but not enlarged; for a new one the stored size is 0.
+func CheckFreeSize(items, tiers, storedItems, storedTiers int) error {
+	if items > max(FreeItems, storedItems) {
+		return contract.Field("items", contract.ReasonUltimateRequired)
+	}
+	if tiers > max(FreeTiers, storedTiers) {
+		return contract.Field("tiers", contract.ReasonUltimateRequired)
+	}
+	return nil
+}
 
 type Format string
 

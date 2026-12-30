@@ -83,9 +83,9 @@ func TestTemplateCommandsIntegration(t *testing.T) {
 	catalog := dbCatalog{halo: {ID: halo, Type: "game", Title: "Halo", PosterURL: "https://cdn.example/halo.jpg"}}
 	images := realImages{media.New(media.Dependencies{Pool: pool, PublicPrefix: "/storage"})}
 	create := command.NewCreateTemplateHandler(repo, anyType{}, tx, 3)
-	save := command.NewSaveTemplateHandler(repo, catalog, images, anyType{}, tx)
+	save := command.NewSaveTemplateHandler(repo, catalog, images, anyType{}, nil, tx)
 	state := command.NewTemplateStateHandler(repo, catalog, tx)
-	cp := command.NewCopyTemplateHandler(repo, tx, 3)
+	cp := command.NewCopyTemplateHandler(repo, nil, tx, 3)
 	get := query.NewGetTemplateHandler(read.NewRepository(pool))
 
 	tpl, err := create.Handle(ctx, author, command.CreateTemplateInput{TypeCode: "game", Title: "Игры 2026"})

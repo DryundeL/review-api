@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -103,17 +104,29 @@ func (f fakeTypes) RequireActive(_ context.Context, code string) error {
 	return nil
 }
 
+// fakeUltimate counts the questions: an ordinary save must not ask.
+type fakeUltimate struct {
+	active bool
+	asked  int
+}
+
+func (f *fakeUltimate) IsUltimate(context.Context, uuid.UUID) (bool, error) {
+	f.asked++
+	return f.active, nil
+}
+
 type fixture struct {
-	repo    *memTemplates
-	catalog fakeCatalog
-	images  *fakeImages
-	create  *CreateTemplateHandler
-	save    *SaveTemplateHandler
-	state   *TemplateStateHandler
-	copy    *CopyTemplateHandler
-	author  uuid.UUID
-	halo    catalogcontract.Key // a game
-	dune    catalogcontract.Key // a movie
+	ultimate *fakeUltimate
+	repo     *memTemplates
+	catalog  fakeCatalog
+	images   *fakeImages
+	create   *CreateTemplateHandler
+	save     *SaveTemplateHandler
+	state    *TemplateStateHandler
+	copy     *CopyTemplateHandler
+	author   uuid.UUID
+	halo     catalogcontract.Key // a game
+	dune     catalogcontract.Key // a movie
 }
 
 func newFixture(quota int) *fixture {
@@ -121,7 +134,7 @@ func newFixture(quota int) *fixture {
 		repo: newMem(), author: uuid.New(),
 		halo:   catalogcontract.Key{Type: "game", ID: uuid.New()},
 		dune:   catalogcontract.Key{Type: "movie", ID: uuid.New()},
-		images: &fakeImages{owner: map[uuid.UUID]uuid.UUID{}},
+		images: &fakeImages{owner: map[uuid.UUID]uuid.UUID{}}, ultimate: &fakeUltimate{},
 	}
 	f.catalog = fakeCatalog{
 		f.halo: {ID: f.halo.ID, Type: "game", Title: "Halo", PosterURL: "https://cdn.example/halo.jpg"},
@@ -129,9 +142,9 @@ func newFixture(quota int) *fixture {
 	}
 	types := fakeTypes{"game": true, "movie": true}
 	f.create = NewCreateTemplateHandler(f.repo, types, inlineTx{}, quota)
-	f.save = NewSaveTemplateHandler(f.repo, f.catalog, f.images, types, inlineTx{})
+	f.save = NewSaveTemplateHandler(f.repo, f.catalog, f.images, types, f.ultimate, inlineTx{})
 	f.state = NewTemplateStateHandler(f.repo, f.catalog, inlineTx{})
-	f.copy = NewCopyTemplateHandler(f.repo, inlineTx{}, quota)
+	f.copy = NewCopyTemplateHandler(f.repo, f.ultimate, inlineTx{}, quota)
 	return f
 }
 
@@ -400,5 +413,120 @@ func TestMixedTemplate(t *testing.T) {
 		Revision: game.Revision, TypeCode: ptr(domain.TypeMixed), Title: "Смесь", Items: []ItemInput{{MediaObject: &f.dune}},
 	}); err != nil {
 		t.Fatalf("typed → mixed: %v", err)
+	}
+}
+
+// stored puts a template of n items straight into the repository.
+func (f *fixture) stored(t *testing.T, n int) domain.Template {
+	t.Helper()
+	tpl := f.draft(t, "ranked")
+	for range n {
+		tpl.Items = append(tpl.Items, domain.Item{ID: uuid.New(), Title: "x", ImageURL: "/storage/images/x.png"})
+	}
+	f.repo.items[tpl.ID] = tpl
+	return tpl
+}
+
+func keepItems(tpl domain.Template) []ItemInput {
+	out := make([]ItemInput, len(tpl.Items))
+	for i := range tpl.Items {
+		out[i] = ItemInput{ID: &tpl.Items[i].ID, Title: "x"}
+	}
+	return out
+}
+
+func newItems(n int) []ItemInput {
+	out := make([]ItemInput, n)
+	for i := range out {
+		out[i] = ItemInput{Title: "new"}
+	}
+	return out
+}
+
+func TestSaveTemplateSizeNeedsUltimate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	f := newFixture(0)
+	tpl := f.draft(t, "ranked")
+	save := func(tpl domain.Template, items []ItemInput) error {
+		_, err := f.save.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{Revision: f.repo.items[tpl.ID].Revision, Title: "Игры", Items: items})
+		return err
+	}
+	if err := save(tpl, newItems(50)); err != nil {
+		t.Fatal(err)
+	}
+	if f.ultimate.asked != 0 {
+		t.Fatal("a save of the free size asked for the subscription")
+	}
+	big := newItems(51)
+	big[50].ImageID = ptr(f.upload(f.author))
+	wantField(t, save(f.draft(t, "ranked"), big), "items", contract.ReasonUltimateRequired)
+	if len(f.images.attached) != 0 {
+		t.Fatal("a refused save attached its image")
+	}
+
+	// The subscription ended: a big template may change and shrink, not grow.
+	stored := f.stored(t, 80)
+	reversed := keepItems(stored)
+	slices.Reverse(reversed)
+	if err := save(stored, reversed); err != nil {
+		t.Fatalf("reorder: %v", err)
+	}
+	if err := save(stored, append(reversed[5:], newItems(5)...)); err != nil {
+		t.Fatalf("replace 5: %v", err)
+	}
+	current := keepItems(f.repo.items[stored.ID])
+	wantField(t, save(stored, append(slices.Clone(current), newItems(1)...)), "items", contract.ReasonUltimateRequired)
+	if err := save(stored, current[1:]); err != nil {
+		t.Fatalf("remove 1: %v", err)
+	}
+	wantField(t, save(stored, append(slices.Clone(current[1:]), newItems(1)...)), "items", contract.ReasonUltimateRequired)
+	if _, err := f.state.Publish(ctx, stored.ID, f.author, f.repo.items[stored.ID].Revision, ""); err == nil {
+		t.Fatal("published new items without images")
+	}
+
+	// Publishing does not make a template bigger.
+	stored = f.stored(t, 80)
+	if err := save(stored, keepItems(stored)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.state.Publish(ctx, stored.ID, f.author, 2, ""); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if _, err := f.state.Unpublish(ctx, stored.ID, f.author); err != nil {
+		t.Fatalf("unpublish: %v", err)
+	}
+	_, err := f.copy.Handle(ctx, stored.ID, f.author)
+	wantField(t, err, "items", contract.ReasonUltimateRequired)
+
+	f.ultimate.active = true
+	if err := save(stored, append(keepItems(stored), newItems(20)...)); err != nil {
+		t.Fatalf("100 items with the subscription: %v", err)
+	}
+	if cp, err := f.copy.Handle(ctx, stored.ID, f.author); err != nil || len(cp.Items) != 100 {
+		t.Fatalf("copy with the subscription: %d, %v", len(cp.Items), err)
+	}
+
+	// Without the lookup everyone is an ordinary author.
+	plain := NewSaveTemplateHandler(f.repo, f.catalog, f.images, fakeTypes{"game": true}, nil, inlineTx{})
+	_, err = plain.Handle(ctx, tpl.ID, f.author, SaveTemplateInput{Revision: 2, Title: "Игры", Items: newItems(51)})
+	wantField(t, err, "items", contract.ReasonUltimateRequired)
+}
+
+func TestSaveTemplateTiersNeedUltimate(t *testing.T) {
+	t.Parallel()
+	f := newFixture(0)
+	tpl := f.draft(t, "tiers")
+	tiers := make([]TierInput, 11)
+	for i := range tiers {
+		tiers[i] = TierInput{Name: "T", Color: "#000000"}
+	}
+	in := SaveTemplateInput{Revision: 1, Title: "Игры", Tiers: tiers}
+	_, err := f.save.Handle(context.Background(), tpl.ID, f.author, in)
+	wantField(t, err, "tiers", contract.ReasonUltimateRequired)
+	f.ultimate.active = true
+	if _, err := f.save.Handle(context.Background(), tpl.ID, f.author, in); err != nil {
+		t.Fatal(err)
 	}
 }

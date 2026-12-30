@@ -42,7 +42,7 @@ func TestListQueriesIntegration(t *testing.T) {
 		dune: {ID: dune, Type: "movie", Title: "Dune", PosterURL: "https://cdn.example/dune.jpg"},
 	}
 	createTpl := command.NewCreateTemplateHandler(repo, anyType{}, tx, 20)
-	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, tx)
+	saveTpl := command.NewSaveTemplateHandler(repo, catalog, realImagesStub{}, anyType{}, nil, tx)
 	stateTpl := command.NewTemplateStateHandler(repo, catalog, tx)
 	results := command.NewResultHandler(repo, testPublisher(pool), tx, 20)
 	lists := query.NewListHandler(read.NewRepository(pool))

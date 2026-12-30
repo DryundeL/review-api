@@ -23,7 +23,8 @@ func serve(t *testing.T, handler http.HandlerFunc) *Sources {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	s := New("https://example.org/app")
-	s.shikimori, s.steam, s.openLibrary = server.URL, server.URL, server.URL
+	s.shikimori, s.steam, s.openLibrary, s.wikidata, s.posters = server.URL, server.URL, server.URL, server.URL, server.URL
+	s.wikipedia = map[string]string{"ru": server.URL, "en": server.URL}
 	return s
 }
 

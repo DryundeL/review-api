@@ -21,20 +21,29 @@ const (
 
 type Sources struct {
 	client *client
+	// wikimediaTurn holds one request at a time.
+	wikimediaTurn chan struct{}
 
 	// Addresses are fields only for tests.
 	shikimori   string
 	steam       string
 	openLibrary string
+	wikidata    string
+	wikipedia   map[string]string
+	posters     string
 }
 
 // New makes a reader that introduces itself with the address of the site, as the sources ask.
 func New(siteURL string) *Sources {
 	return &Sources{
-		client:      newClient(siteURL),
-		shikimori:   "https://shikimori.io",
-		steam:       "https://api.steampowered.com",
-		openLibrary: "https://openlibrary.org",
+		client:        newClient(siteURL),
+		wikimediaTurn: make(chan struct{}, 1),
+		shikimori:     "https://shikimori.io",
+		steam:         "https://api.steampowered.com",
+		openLibrary:   "https://openlibrary.org",
+		wikidata:      "https://query.wikidata.org",
+		wikipedia:     map[string]string{"ru": "https://ru.wikipedia.org", "en": "https://en.wikipedia.org"},
+		posters:       filmPosters,
 	}
 }
 
@@ -65,6 +74,6 @@ func (s *Sources) fetch(ctx context.Context, link domain.SourceLink) (domain.Dra
 	case domain.SiteOpenLibraryBook:
 		return s.edition(ctx, link.ID)
 	default:
-		return domain.Draft{}, contract.RefuseLink(contract.ReasonUnsupportedSite)
+		return s.byWikidata(ctx, link)
 	}
 }

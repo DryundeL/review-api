@@ -57,6 +57,15 @@ func (s *Sources) edition(ctx context.Context, id string) (domain.Draft, error) 
 }
 
 func (s *Sources) work(ctx context.Context, id string) (domain.Draft, error) {
+	draft, err := s.libraryWork(ctx, id)
+	if err == nil {
+		s.russianBook(ctx, &draft)
+	}
+	return draft, err
+}
+
+// libraryWork reads only Open Library.
+func (s *Sources) libraryWork(ctx context.Context, id string) (domain.Draft, error) {
 	page, id, err := s.libraryPage(ctx, "/works/"+id, workKey)
 	if err != nil {
 		return domain.Draft{}, err

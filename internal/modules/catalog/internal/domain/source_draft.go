@@ -38,7 +38,7 @@ func (d Draft) Fit() Draft {
 	info.Description = cut(cleanText(info.Description), maxDescriptionLen)
 	for _, names := range []*[]string{
 		&info.AlternativeTitles, &info.Authors, &info.Artists, &info.Illustrators, &info.Publishers,
-		&info.Directors, &info.Cast, &info.Studios, &info.Developers,
+		&info.Creators, &info.Directors, &info.Cast, &info.Studios, &info.Developers,
 	} {
 		*names = fitNames(*names, maxNames)
 	}
@@ -46,7 +46,7 @@ func (d Draft) Fit() Draft {
 		en := *info.En
 		en.Description = cut(cleanText(en.Description), maxDescriptionLen)
 		for _, names := range []*[]string{
-			&en.Authors, &en.Artists, &en.Illustrators, &en.Publishers, &en.Directors, &en.Cast, &en.Studios, &en.Developers,
+			&en.Authors, &en.Artists, &en.Illustrators, &en.Publishers, &en.Creators, &en.Directors, &en.Cast, &en.Studios, &en.Developers,
 		} {
 			*names = fitNames(*names, maxNames)
 		}

@@ -17,8 +17,8 @@ import (
 
 const (
 	invoiceTitle         = "review-hub ultimate"
-	invoiceDescriptionRU = "Особое оформление профиля, значок и обзоры до 50 000 символов. Продлевается каждые 30 дней, пока вы не отмените."
-	invoiceDescriptionEN = "Exclusive profile cosmetics, a badge and reviews up to 50,000 characters. Renews every 30 days until cancelled."
+	invoiceDescriptionRU = "Своя аватарка, фото в обзорах, особое оформление профиля, значок и обзоры до 50 000 символов. Продлевается каждые 30 дней, пока вы не отмените."
+	invoiceDescriptionEN = "Your own avatar, photos in reviews, exclusive profile cosmetics, a badge and reviews up to 50,000 characters. Renews every 30 days until cancelled."
 
 	// linkTimeout leaves time to answer 503 within the write timeout of the HTTP server.
 	linkTimeout = 10 * time.Second

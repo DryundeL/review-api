@@ -66,6 +66,7 @@ type Module struct {
 	viewReview    *command.ViewReviewHandler
 	listReasons   *query.ListReasonsHandler
 	createReport  *command.CreateReportHandler
+	reported      *query.ReportedReviewsHandler
 	types         *read.Repository
 	users         UserResolver
 	admin         echo.MiddlewareFunc
@@ -105,6 +106,7 @@ func New(deps Dependencies) *Module {
 		viewReview:    command.NewViewReviewHandler(reviewWriter, tx, pub),
 		listReasons:   query.NewListReasonsHandler(typeReader),
 		createReport:  command.NewCreateReportHandler(reviewWriter, typeReader, tx, pub, threshold),
+		reported:      query.NewReportedReviewsHandler(reviewReader),
 		types:         typeReader,
 		users:         deps.Users,
 		admin:         deps.Admin,
@@ -209,6 +211,7 @@ func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) 
 		ViewReview:    m.viewReview,
 		ListReasons:   m.listReasons,
 		CreateReport:  m.createReport,
+		Reported:      m.reported,
 		Users:         m.users,
 	}), m.admin, m.auth, m.guestViews, profileAccess)
 }

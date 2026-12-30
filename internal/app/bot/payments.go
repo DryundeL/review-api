@@ -207,24 +207,24 @@ func termsMessage(ru bool, support string) string {
 	if ru {
 		return fmt.Sprintf(`Условия review-hub ultimate
 
-Что входит: особые фоны, рамки и подложки, плашка за ником, значок и обзоры до 50 000 символов.
+Что входит: своя аватарка, фото в обзорах, особые фоны, рамки и подложки, плашка за ником, значок и обзоры до 50 000 символов.
 
 Цена: %d Stars каждые 30 дней, пока вы не отмените подписку.
 Отмена: Настройки → Мои звёзды → подписка. Доступ сохраняется до конца оплаченного периода.
 
-После окончания: оформление Ultimate скрывается и вернётся после новой оплаты. Опубликованные длинные обзоры остаются, но сохранить их правку можно только в пределах 20 000 символов.
+После окончания: своя аватарка и оформление Ultimate скрываются и вернутся после новой оплаты. Опубликованные длинные обзоры и фото в них остаются, но сохранить правку можно только в пределах 20 000 символов и без новых фото.
 
 Возврат: по запросу в течение 7 дней после оплаты.
 Контакт: @%s`, billingcontract.PriceStars, support)
 	}
 	return fmt.Sprintf(`review-hub ultimate terms
 
-Included: exclusive backgrounds, avatar frames and backdrops, a nameplate, a badge and reviews up to 50,000 characters.
+Included: your own avatar, photos in reviews, exclusive backgrounds, avatar frames and backdrops, a nameplate, a badge and reviews up to 50,000 characters.
 
 Price: %d Stars every 30 days until you cancel.
 Cancelling: Settings → My Stars → the subscription. Access stays until the end of the paid period.
 
-After it ends: Ultimate cosmetics are hidden and come back after a new payment. Published long reviews stay, but an edit can only be saved within 20,000 characters.
+After it ends: your own avatar and Ultimate cosmetics are hidden and come back after a new payment. Published long reviews and their photos stay, but an edit can only be saved within 20,000 characters and without new photos.
 
 Refunds: on request within 7 days of a payment.
 Contact: @%s`, billingcontract.PriceStars, support)

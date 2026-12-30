@@ -53,6 +53,7 @@ type Handler struct {
 	viewReview    *command.ViewReviewHandler
 	listReasons   *query.ListReasonsHandler
 	createReport  *command.CreateReportHandler
+	reported      *query.ReportedReviewsHandler
 	users         UserResolver
 }
 
@@ -75,6 +76,7 @@ type HandlerDeps struct {
 	ViewReview    *command.ViewReviewHandler
 	ListReasons   *query.ListReasonsHandler
 	CreateReport  *command.CreateReportHandler
+	Reported      *query.ReportedReviewsHandler
 	Users         UserResolver
 }
 
@@ -98,6 +100,7 @@ func NewHandler(deps HandlerDeps) *Handler {
 		viewReview:    deps.ViewReview,
 		listReasons:   deps.ListReasons,
 		createReport:  deps.CreateReport,
+		reported:      deps.Reported,
 		users:         deps.Users,
 	}
 }

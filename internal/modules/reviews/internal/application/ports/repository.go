@@ -101,6 +101,22 @@ type Report struct {
 	CreatedAt  time.Time
 }
 
+// ReportedReview is a review with complaints, for the owner of the site.
+type ReportedReview struct {
+	ReviewID       uuid.UUID
+	AuthorID       uuid.UUID
+	Title          string
+	Status         string
+	ReportsCount   int
+	Reasons        []string
+	LastReportedAt time.Time
+}
+
+type ReportReader interface {
+	// ReportedReviews returns reviews with complaints, the latest complaint first.
+	ReportedReviews(ctx context.Context, limit int) ([]ReportedReview, error)
+}
+
 type ReasonReader interface {
 	ListActive(ctx context.Context) ([]Reason, error)
 	IsActive(ctx context.Context, code string) (bool, error)

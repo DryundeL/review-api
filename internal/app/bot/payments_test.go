@@ -573,6 +573,8 @@ func TestPaymentCommands(t *testing.T) {
 			parts := []string{"@review_support"}
 			if command == "/terms" {
 				parts = append(parts, "50 Stars", "30", "7")
+				perks := map[string][]string{"ru": {"своя аватарка", "фото в обзорах", "без новых фото"}, "en": {"your own avatar", "photos in reviews", "without new photos"}}
+				parts = append(parts, perks[lang]...)
 			}
 			for _, part := range parts {
 				if !strings.Contains(text, part) {

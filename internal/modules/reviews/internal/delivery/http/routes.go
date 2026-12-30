@@ -44,6 +44,7 @@ func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.Middleware
 	g.PUT("/reviews/:id/view", h.ViewReview, guestViews, opt)
 	g.POST("/reviews/:id/reports", h.CreateReport, auth)
 
+	g.GET("/admin/review-reports", h.ReportedReviews, admin)
 	adminGroup := g.Group("/admin/review-types", admin)
 	adminGroup.GET("", h.AdminList)
 	adminGroup.PATCH("/:code", h.Update)

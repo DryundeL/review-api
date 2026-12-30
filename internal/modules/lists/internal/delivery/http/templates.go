@@ -10,6 +10,7 @@ import (
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/lists/contract"
 	"review-api/internal/modules/lists/internal/application/command"
+	"review-api/internal/modules/lists/internal/domain"
 )
 
 type createTemplateBody struct {
@@ -109,6 +110,23 @@ func (h *Handler) GetTemplate(c echo.Context) error {
 	}
 	private(c, isOwner)
 	return c.JSON(http.StatusOK, templateResponse(v, isOwner))
+}
+
+func (h *Handler) TemplateRating(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	viewerID, err := h.optionalUser(c)
+	if err != nil {
+		return err
+	}
+	r, isOwner, err := h.d.Rating.Handle(c.Request().Context(), id, viewerID)
+	if err != nil {
+		return mapError(err)
+	}
+	private(c, isOwner)
+	return c.JSON(http.StatusOK, ratingJSON{TopsCount: r.Tops, MinTops: domain.MinRatingTops, Entries: entriesJSON(r.Entries)})
 }
 
 // ownTemplate answers a command with the author's view of the template.

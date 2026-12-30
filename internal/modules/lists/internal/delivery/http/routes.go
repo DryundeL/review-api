@@ -34,6 +34,7 @@ func Register(g *echo.Group, h *Handler, admin, auth, guestViews echo.Middleware
 
 	g.POST("/list-templates", h.CreateTemplate, auth, limit)
 	g.GET("/list-templates/:id", h.GetTemplate, opt)
+	g.GET("/list-templates/:id/rating", h.TemplateRating, opt)
 	g.PUT("/list-templates/:id", h.SaveTemplate, auth, limit)
 	g.DELETE("/list-templates/:id", h.DeleteTemplate, auth)
 	g.POST("/list-templates/:id/publish", h.PublishTemplate, auth, limit)

@@ -52,6 +52,7 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 			COALESCE(tc.avatar_frame, ''), COALESCE(tc.nameplate, ''), COALESCE(tc.badge, ''),
 			t.moderation_hidden_at IS NOT NULL,
 			t.status = 'published' AND t.visibility = 'public' AND t.deleted_at IS NULL AND t.moderation_hidden_at IS NULL,
+			` + hasRatingSQL + `,
 			r.likes_count, r.dislikes_count, r.views_count,
 			` + openResultCommentsSQL + `
 		FROM list_results r
@@ -70,7 +71,7 @@ func (r *Repository) Result(ctx context.Context, id uuid.UUID) (ports.ResultView
 		&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge,
 		&v.TypeCode, &snap.Title, &v.TemplateAuthor.ID, &v.TemplateAuthor.Username, &v.TemplateAuthor.PhotoURL,
 		&v.TemplateAuthor.AvatarFrame, &v.TemplateAuthor.Nameplate, &v.TemplateAuthor.Badge,
-		&v.TemplateModerated, &v.TemplatePublic, &v.LikesCount, &v.DislikesCount, &v.ViewsCount, &v.CommentsCount)
+		&v.TemplateModerated, &v.TemplatePublic, &v.TemplateHasRating, &v.LikesCount, &v.DislikesCount, &v.ViewsCount, &v.CommentsCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ResultView{}, contract.ErrNotFound
 	}

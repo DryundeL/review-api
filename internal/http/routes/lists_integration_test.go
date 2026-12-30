@@ -378,6 +378,18 @@ func TestListsHTTPIntegration(t *testing.T) {
 	check("PUT", resPath, "bob", `{"revision":1,"title":"Все","entries":[`+strings.Join(entries, ",")+`]}`, 200)
 	check("POST", resPath+"/publish", "bob", `{"revision":2,"visibility":"public"}`, 200)
 	check("POST", resPath+"/copy", "bob", "", 201)
+
+	// The common rating: open to everyone who can open the template.
+	mustContain(check("GET", largePath, "", "", 200), `"hasRating":true`)
+	mustContain(check("GET", resPath, "", "", 200), `"template":{"id":"`+large.ID+`"`, `"hasRating":true`)
+	rec = check("GET", largePath+"/rating", "", "", 200)
+	noStore(rec, false)
+	mustContain(rec, `{"topsCount":1,"minTops":3,"entries":[]}`)
+	noStore(check("GET", largePath+"/rating", "alice", "", 200), true)
+	check("GET", "/list-templates/not-a-uuid/rating", "", "", 404)
+	exec(`DELETE FROM ultimate_payments`)
+	mustContain(check("GET", largePath, "", "", 200), `"hasRating":false`)
+	mustContain(check("GET", largePath+"/rating", "", "", 404), `"NOT_FOUND"`)
 }
 
 func itoa(n int) string {

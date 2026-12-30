@@ -31,7 +31,8 @@ func (r *Repository) Template(ctx context.Context, id uuid.UUID) (ports.Template
 		SELECT t.id, t.author_id, COALESCE(t.type_code, 'mixed'), t.format, t.title, t.description, t.status, t.visibility,
 			t.revision, t.first_published_at, t.moderation_hidden_at, t.created_at, t.updated_at,
 			COALESCE(u.username, ''), COALESCE(user_photo(u), ''),
-			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, '')
+			COALESCE(ac.avatar_frame, ''), COALESCE(ac.nameplate, ''), COALESCE(ac.badge, ''),
+			` + hasRatingSQL + `
 		FROM list_templates t
 		JOIN users u ON u.id = t.author_id
 		LEFT JOIN author_cosmetics ac ON ac.user_id = t.author_id
@@ -41,7 +42,7 @@ func (r *Repository) Template(ctx context.Context, id uuid.UUID) (ports.Template
 	err := r.pool.QueryRow(ctx, q, id).Scan(&t.ID, &t.AuthorID, &t.TypeCode, &t.Format, &t.Title, &t.Description,
 		&t.Status, &t.Visibility, &t.Revision, &t.FirstPublishedAt, &t.ModerationHiddenAt, &t.CreatedAt, &v.UpdatedAt,
 		&v.Author.Username, &v.Author.PhotoURL,
-		&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge)
+		&v.Author.AvatarFrame, &v.Author.Nameplate, &v.Author.Badge, &v.HasRating)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.TemplateView{}, contract.ErrNotFound
 	}

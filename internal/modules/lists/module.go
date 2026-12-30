@@ -76,6 +76,7 @@ type Module struct {
 	templateState  *command.TemplateStateHandler
 	copyTemplate   *command.CopyTemplateHandler
 	getTemplate    *query.GetTemplateHandler
+	rating         *query.RatingHandler
 	results        *command.ResultHandler
 	getResult      *query.GetResultHandler
 	lists          *query.ListHandler
@@ -98,13 +99,15 @@ func New(deps Dependencies) *Module {
 	pub := outboxpub.New(outbox.NewStore(deps.Pool))
 	catalog := catalogAdapter{deps.Catalog}
 	types := typesAdapter{deps.Reviews}
+	getTemplate := query.NewGetTemplateHandler(reader)
 	return &Module{
 		refs:           reader,
 		createTemplate: command.NewCreateTemplateHandler(writer, types, tx, deps.TemplateQuota),
 		saveTemplate:   command.NewSaveTemplateHandler(writer, catalog, imagesAdapter{deps.Images}, types, deps.Ultimate, tx),
 		templateState:  command.NewTemplateStateHandler(writer, catalog, tx),
 		copyTemplate:   command.NewCopyTemplateHandler(writer, deps.Ultimate, tx, deps.TemplateQuota),
-		getTemplate:    query.NewGetTemplateHandler(reader),
+		getTemplate:    getTemplate,
+		rating:         query.NewRatingHandler(getTemplate, reader),
 		results:        command.NewResultHandler(writer, pub, tx, deps.ResultQuota),
 		getResult:      query.NewGetResultHandler(reader),
 		lists:          query.NewListHandler(reader),
@@ -126,7 +129,7 @@ func (m *Module) Name() string { return "lists" }
 func (m *Module) RegisterHTTP(g *echo.Group, profileAccess echo.MiddlewareFunc) {
 	h := listshttp.NewHandler(listshttp.Deps{
 		CreateTemplate: m.createTemplate, SaveTemplate: m.saveTemplate, TemplateState: m.templateState,
-		CopyTemplate: m.copyTemplate, GetTemplate: m.getTemplate, Results: m.results, GetResult: m.getResult,
+		CopyTemplate: m.copyTemplate, GetTemplate: m.getTemplate, Rating: m.rating, Results: m.results, GetResult: m.getResult,
 		Lists: m.lists, Reports: m.reports, Moderation: m.moderation, ReportQueue: m.reportQueue,
 		Reactions: m.reactions, Comments: m.comments,
 		Users: m.users, ReportLimiter: m.reportLimiter,

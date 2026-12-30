@@ -72,11 +72,19 @@ type TemplateView struct {
 	domain.Template
 	Author    AuthorRef
 	UpdatedAt time.Time
+	// HasRating: the common rating of the tops can be opened.
+	HasRating bool
 }
 
 type TemplateReader interface {
 	// Template returns a template that is not deleted; contract.ErrNotFound otherwise.
 	Template(ctx context.Context, id uuid.UUID) (TemplateView, error)
+}
+
+// RatingReader reads what the common rating of a template is made of.
+type RatingReader interface {
+	// RatingScores returns the number of counted tops and the average place of every item in them.
+	RatingScores(ctx context.Context, templateID uuid.UUID) (tops int, scores []domain.ItemScore, err error)
 }
 
 // ResultView is a result with its snapshot and the public data of its template.
@@ -93,10 +101,12 @@ type ResultView struct {
 	// TemplatePublic: the template is published, public, not deleted and not moderated,
 	// so the result may link to it and offer to create one's own result.
 	TemplatePublic bool
-	LikesCount     int64
-	DislikesCount  int64
-	ViewsCount     int64
-	CommentsCount  int64
+	// TemplateHasRating: the common rating of the template can be opened.
+	TemplateHasRating bool
+	LikesCount        int64
+	DislikesCount     int64
+	ViewsCount        int64
+	CommentsCount     int64
 	// ViewerIsLike is filled by GetResultHandler for a signed-in viewer.
 	ViewerIsLike *bool
 }

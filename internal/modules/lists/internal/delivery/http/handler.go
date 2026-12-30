@@ -33,6 +33,7 @@ type Deps struct {
 	TemplateState  *command.TemplateStateHandler
 	CopyTemplate   *command.CopyTemplateHandler
 	GetTemplate    *query.GetTemplateHandler
+	Rating         *query.RatingHandler
 	Results        *command.ResultHandler
 	GetResult      *query.GetResultHandler
 	Lists          *query.ListHandler

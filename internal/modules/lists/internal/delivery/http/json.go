@@ -62,6 +62,7 @@ type templateJSON struct {
 	Items            []itemJSON `json:"items"`
 	// CanCreateResult: the viewer may start a result on this template (guests after login).
 	CanCreateResult bool `json:"canCreateResult"`
+	HasRating       bool `json:"hasRating"`
 	ownerJSON
 }
 
@@ -71,6 +72,14 @@ type resultTemplateJSON struct {
 	ID     string      `json:"id,omitempty"`
 	Title  string      `json:"title"`
 	Author *authorJSON `json:"author,omitempty"`
+	// HasRating is set only next to the id.
+	HasRating bool `json:"hasRating,omitempty"`
+}
+
+type ratingJSON struct {
+	TopsCount int         `json:"topsCount"`
+	MinTops   int         `json:"minTops"`
+	Entries   []entryJSON `json:"entries"`
 }
 
 type entryJSON struct {
@@ -216,6 +225,7 @@ func templateResponse(v ports.TemplateView, isOwner bool) templateJSON {
 		CoverURL: t.CoverURL(), Author: authorOf(v.Author), FirstPublishedAt: timePtrJSON(t.FirstPublishedAt),
 		Tiers: tiersJSON(t.Tiers), Items: itemsJSON(t.Items, isOwner),
 		CanCreateResult: t.AcceptsResults(),
+		HasRating:       v.HasRating,
 	}
 	if isOwner {
 		j.ownerJSON = owner(t.Status, t.Visibility, t.Revision, t.ModerationHiddenAt != nil, t.CreatedAt, v.UpdatedAt)
@@ -241,6 +251,7 @@ func resultResponse(v ports.ResultView, isOwner bool) resultJSON {
 	}
 	if v.TemplatePublic {
 		j.Template.ID = r.TemplateID.String()
+		j.Template.HasRating = v.TemplateHasRating
 	}
 	if isOwner {
 		j.ownerJSON = owner(r.Status, r.Visibility, r.Revision, r.ModerationHiddenAt != nil || v.TemplateModerated, r.CreatedAt, v.UpdatedAt)

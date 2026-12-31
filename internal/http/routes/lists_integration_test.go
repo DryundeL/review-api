@@ -278,6 +278,23 @@ func TestListsHTTPIntegration(t *testing.T) {
 		t.Fatalf("own results = %+v", page)
 	}
 
+	// Obscene comments are refused and nothing is written.
+	var note struct {
+		ID string `json:"id"`
+	}
+	decode(check("POST", resPath+"/comments", "alice", `{"body":"Согласна"}`, 201), &note)
+	refused := []string{`"field":"body"`, `"reason":"profanity"`, `"word":"Хуйня"`}
+	mustContain(check("POST", resPath+"/comments", "alice", `{"body":"Ну и Хуйня"}`, 422), refused...)
+	mustContain(check("PATCH", resPath+"/comments/"+note.ID, "alice", `{"body":"Ну и Хуйня"}`, 422), refused...)
+	var comments int
+	var noteBody string
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*), MAX(body) FROM list_result_comments`).Scan(&comments, &noteBody); err != nil {
+		t.Fatal(err)
+	}
+	if comments != 1 || noteBody != "Согласна" {
+		t.Fatalf("comments = %d, body = %q", comments, noteBody)
+	}
+
 	// A closed profile hides the profile tab, not the section.
 	if _, err := pool.Exec(ctx, `INSERT INTO user_settings (user_id, language, is_profile_private) VALUES ($1, 'ru', TRUE)
 		ON CONFLICT (user_id) DO UPDATE SET is_profile_private = TRUE`, alice); err != nil {

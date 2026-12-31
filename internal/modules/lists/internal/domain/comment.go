@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"review-api/internal/modules/lists/contract"
+	"review-api/internal/pkg/profanity"
 )
 
 // MaxCommentLen matches the limit of review comments.
@@ -39,6 +40,9 @@ func NewComment(id, resultID, authorID uuid.UUID, parentID *uuid.UUID, body stri
 	if clean == "" {
 		return Comment{}, contract.Field("body", contract.ReasonRequired)
 	}
+	if err := checkProfanity(clean); err != nil {
+		return Comment{}, err
+	}
 	return Comment{
 		ID: id, ResultID: resultID, AuthorID: authorID, ParentID: cloneID(parentID), Body: clean, CreatedAt: now.UTC(),
 	}, nil
@@ -60,6 +64,9 @@ func (c *Comment) Edit(editorID uuid.UUID, body string, now time.Time) (bool, er
 	if clean == c.Body {
 		return false, nil
 	}
+	if err := checkProfanity(clean); err != nil {
+		return false, err
+	}
 	// Clocks of different instances may disagree; an edit is never earlier than the comment.
 	now = now.UTC()
 	if now.Before(c.CreatedAt) {
@@ -68,4 +75,11 @@ func (c *Comment) Edit(editorID uuid.UUID, body string, now time.Time) (bool, er
 	c.Body = clean
 	c.EditedAt = &now
 	return true, nil
+}
+
+func checkProfanity(body string) error {
+	if word, found := profanity.Find(body); found {
+		return contract.FieldError{Field: "body", Index: -1, Reason: contract.ReasonProfanity, Word: word}
+	}
+	return nil
 }

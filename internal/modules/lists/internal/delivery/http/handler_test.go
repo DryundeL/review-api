@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -40,6 +41,12 @@ func TestMapError(t *testing.T) {
 	he, _ = errors.AsType[*httperr.Error](mapError(contract.Field("title", contract.ReasonRequired)))
 	if d := he.Details.(map[string]any); d["index"] != nil {
 		t.Fatalf("index without a collection: %#v", d)
+	} else if _, ok := d["word"]; ok {
+		t.Fatalf("empty word is in details: %#v", d)
+	}
+	he, _ = errors.AsType[*httperr.Error](mapError(contract.FieldError{Field: "body", Index: -1, Reason: contract.ReasonProfanity, Word: "слово"}))
+	if d := he.Details.(map[string]any); d["word"] != "слово" || d["index"] != nil || strings.Contains(he.Message, "слово") {
+		t.Fatalf("want the word in details only: %+v", he)
 	}
 	plain := errors.New("db down")
 	if got := mapError(plain); got != plain {

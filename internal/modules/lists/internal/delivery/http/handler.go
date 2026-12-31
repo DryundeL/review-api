@@ -136,6 +136,9 @@ func mapError(err error) error {
 		if field.Index >= 0 {
 			details["index"] = field.Index
 		}
+		if field.Word != "" {
+			details["word"] = field.Word
+		}
 		return &httperr.Error{
 			Status: http.StatusUnprocessableEntity, Code: "VALIDATION_ERROR", Message: "invalid input", Details: details,
 		}

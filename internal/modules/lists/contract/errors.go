@@ -32,14 +32,18 @@ const (
 	ReasonMismatch  = "type_mismatch"
 	// ReasonUltimateRequired: the size is allowed only with the paid subscription.
 	ReasonUltimateRequired = "ultimate_required"
+	ReasonProfanity        = "profanity"
 )
 
 // FieldError names the rejected field, an optional index in a collection (-1 if none)
-// and a stable reason. All parts are fixed tokens or numbers, never raw input.
+// and a stable reason. These are fixed tokens or numbers, never raw input.
 type FieldError struct {
 	Field  string
 	Index  int
 	Reason string
+	// Word is the refused fragment of the author's own text. It is only for the answer to the author
+	// and never a part of Error, which may be logged.
+	Word string
 }
 
 func Field(field, reason string) FieldError {

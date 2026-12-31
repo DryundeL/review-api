@@ -345,6 +345,45 @@ func TestCommentsIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("profanity", func(t *testing.T) {
+		refused := func(rec *httptest.ResponseRecorder, field, word string) {
+			t.Helper()
+			for _, part := range []string{`"field":"` + field + `"`, `"reason":"profanity"`, `"word":"` + word + `"`} {
+				if !strings.Contains(rec.Body.String(), part) {
+					t.Fatalf("body=%s, want %s", rec.Body.String(), part)
+				}
+			}
+		}
+		state := func() string {
+			t.Helper()
+			var s string
+			if err := pool.QueryRow(ctx, `SELECT concat_ws('|', (SELECT COUNT(*) FROM review_comments), (SELECT COUNT(*) FROM outbox_messages),
+				(SELECT body FROM review_comments WHERE id=$1), (SELECT status FROM reviews WHERE id=$2))`, root.ID, draft).Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		revision := count(`SELECT revision FROM reviews WHERE id=$1`, draft)
+		draftPath := "/reviews/" + draft.String()
+		save := func(title, body string) {
+			t.Helper()
+			request("PUT", draftPath+"/draft", "1", fmt.Sprintf(`{"title":%q,"rating":6,"body":%q,"revision":%d}`, title, body, revision), 200)
+			revision++
+		}
+		before := state()
+
+		refused(request("POST", path, "2", `{"body":"Ну и Хуйня"}`, 422), "body", "Хуйня")
+		refused(request("PATCH", path+"/"+root.ID.String(), "2", `{"body":"Ну и Хуйня"}`, 422), "body", "Хуйня")
+		save("Обзор", "<p>Какая-то х<b>уй</b>ня</p>")
+		refused(request("POST", draftPath+"/publish", "1", fmt.Sprintf(`{"revision":%d}`, revision), 422), "body", "хуйня")
+		save("Пиздец", "<p>текст</p>")
+		refused(request("POST", draftPath+"/publish", "1", fmt.Sprintf(`{"revision":%d}`, revision), 422), "title", "Пиздец")
+
+		if after := state(); after != before {
+			t.Fatalf("refused texts changed the database: %s, was %s", after, before)
+		}
+	})
+
 	t.Run("pagination with tied timestamps and deep replies", func(t *testing.T) {
 		// Force ties to prove the UUID tiebreaker is used for roots and replies.
 		for i := 0; i < 12; i++ {

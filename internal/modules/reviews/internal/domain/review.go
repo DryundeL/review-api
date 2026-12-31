@@ -8,6 +8,7 @@ import (
 
 	catalogcontract "review-api/internal/modules/catalog/contract"
 	"review-api/internal/modules/reviews/contract"
+	"review-api/internal/pkg/profanity"
 )
 
 const (
@@ -36,6 +37,8 @@ const (
 	ReasonTooManyPhotos    = "too_many_photos"
 	ReasonPhotoNotFound    = "photo_not_found"
 	ReasonUltimateRequired = "ultimate_required"
+
+	ReasonProfanity = "profanity"
 )
 
 // Review is the write-side aggregate. Title, Rating and Body are the working version;
@@ -127,6 +130,12 @@ func (r *Review) Publish() (bool, error) {
 	if !hasText {
 		return false, contract.FieldError{Field: "body", Reason: ReasonRequired}
 	}
+	if err := checkProfanity("title", r.Title); err != nil {
+		return false, err
+	}
+	if err := checkProfanity("body", plainText(r.Body)); err != nil {
+		return false, err
+	}
 	rev := r.Revision
 	r.PublishedRevision = &rev
 	r.Status = StatusPublished
@@ -150,6 +159,14 @@ func (r *Review) apply(draft Draft, maxBody int) error {
 	r.Title = title
 	r.Rating = draft.Rating
 	r.Body = body
+	return nil
+}
+
+// checkProfanity is only for texts that become public: drafts are saved with any words.
+func checkProfanity(field, text string) error {
+	if word, found := profanity.Find(text); found {
+		return contract.FieldError{Field: field, Reason: ReasonProfanity, Word: word}
+	}
 	return nil
 }
 

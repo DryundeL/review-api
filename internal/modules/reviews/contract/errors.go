@@ -18,6 +18,9 @@ var (
 type FieldError struct {
 	Field  string
 	Reason string
+	// Word is the refused fragment of the author's own text. It is only for the answer to the author
+	// and never a part of Error, which may be logged.
+	Word string
 }
 
 func (e FieldError) Error() string {

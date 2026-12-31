@@ -35,6 +35,9 @@ func NewComment(reviewID, authorID uuid.UUID, parentID *uuid.UUID, body string) 
 	if err != nil {
 		return Comment{}, err
 	}
+	if err := checkProfanity("body", body); err != nil {
+		return Comment{}, err
+	}
 	if parentID != nil {
 		p := *parentID
 		parentID = &p
@@ -54,6 +57,9 @@ func (c *Comment) Edit(editorID uuid.UUID, body string, now time.Time) (bool, er
 	}
 	if body == c.Body {
 		return false, nil
+	}
+	if err := checkProfanity("body", body); err != nil {
+		return false, err
 	}
 	// Clocks of different instances may disagree; an edit is never earlier than the comment.
 	now = now.UTC()

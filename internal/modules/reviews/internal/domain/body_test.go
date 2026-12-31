@@ -99,3 +99,22 @@ func TestPhotosAreNotText(t *testing.T) {
 		t.Fatalf("ids of a text without photos: %s", got)
 	}
 }
+
+func TestPlainText(t *testing.T) {
+	for _, tc := range []struct {
+		body, part string
+		contains   bool
+	}{
+		{"<p>х<b>у</b>й</p>", "хуй", true},
+		{"<p>||ху||й</p>", "хуй", true},
+		{"<p>a &amp; b</p>", "a & b", true},
+		{"<p>ху</p><p>й</p>", "хуй", false},
+		{"ху<br>й", "хуй", false},
+		{"<ul><li>ху</li><li>й</li></ul>", "хуй", false},
+		{"<p>ху</p>" + photoTag(uuid.New()) + "<p>й</p>", "хуй", false},
+	} {
+		if got := plainText(tc.body); strings.Contains(got, tc.part) != tc.contains {
+			t.Errorf("plainText(%q) = %q", tc.body, got)
+		}
+	}
+}

@@ -22,6 +22,7 @@ func TestNewCommentValidation(t *testing.T) {
 		{"empty", " \n\t", false},
 		{"invalid utf8", string([]byte{0xff}), false},
 		{"nul", "a\x00b", false},
+		{"obscene", "ну и хуйня", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := NewComment(uuid.New(), uuid.New(), nil, tc.body)
@@ -95,4 +96,38 @@ func TestCommentEdit(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestCommentProfanity(t *testing.T) {
+	const obscene = "Ну и Хуйня"
+	author := uuid.New()
+	check := func(t *testing.T, err error) {
+		t.Helper()
+		var field contract.FieldError
+		if !errors.As(err, &field) || field.Field != "body" || field.Reason != ReasonProfanity || field.Word != "Хуйня" {
+			t.Fatalf("err=%+v", err)
+		}
+		if strings.Contains(err.Error(), "Хуйня") {
+			t.Fatalf("the word is in the error text: %q", err)
+		}
+	}
+	_, err := NewComment(uuid.New(), author, nil, obscene)
+	check(t, err)
+
+	c, err := NewComment(uuid.New(), author, nil, "Текст")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Edit(author, obscene, time.Now())
+	check(t, err)
+	if c.Body != "Текст" || c.EditedAt != nil {
+		t.Fatalf("refused edit changed the comment: %+v", c)
+	}
+}
+
+func TestOldObsceneComment(t *testing.T) {
+	c := Comment{ID: uuid.New(), ReviewID: uuid.New(), AuthorID: uuid.New(), Body: "Хуйня", CreatedAt: time.Now()}
+	if changed, err := c.Edit(c.AuthorID, " Хуйня ", time.Now()); err != nil || changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
 }

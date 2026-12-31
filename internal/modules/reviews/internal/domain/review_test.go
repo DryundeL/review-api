@@ -188,3 +188,57 @@ func TestUltimateBodyLimit(t *testing.T) {
 	_, err = item.Publish()
 	fieldErr(t, err, "body", ReasonTooLong)
 }
+
+func TestPublishProfanity(t *testing.T) {
+	publish := func(t *testing.T, item *Review, field, word string) {
+		t.Helper()
+		before := *item
+		_, err := item.Publish()
+		fieldErr(t, err, field, ReasonProfanity)
+		var fe contract.FieldError
+		if errors.As(err, &fe); fe.Word != word {
+			t.Fatalf("word = %q, want %q", fe.Word, word)
+		}
+		if *item != before {
+			t.Fatalf("refusal changed the review: %+v", item)
+		}
+	}
+	for _, tc := range []struct{ name, title, body, field, word string }{
+		{"title", "Полный Пиздец", "<p>текст</p>", "title", "Пиздец"},
+		{"body", "Обзор", "<p>Какая-то х<b>уй</b>ня</p>", "body", "хуйня"},
+		{"both", "Пиздец", "<p>хуйня</p>", "title", "Пиздец"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			draft := Draft{Title: tc.title, Rating: rating(5), Body: tc.body}
+			item, err := NewReview(uuid.New(), testMedia(), draft, MaxBodyLen)
+			if err != nil {
+				t.Fatalf("draft is refused: %v", err)
+			}
+			if err := item.SaveDraft(draft, MaxBodyLen); err != nil {
+				t.Fatalf("draft is refused: %v", err)
+			}
+			publish(t, &item, tc.field, tc.word)
+			if err := item.SaveDraft(Draft{Title: "Обзор", Rating: rating(5), Body: "<p>текст</p>"}, MaxBodyLen); err != nil {
+				t.Fatal(err)
+			}
+			if changed, err := item.Publish(); err != nil || !changed {
+				t.Fatalf("clean text: changed=%v err=%v", changed, err)
+			}
+		})
+	}
+
+	t.Run("old public review", func(t *testing.T) {
+		revision := int64(3)
+		item := Review{
+			ID: uuid.New(), AuthorID: uuid.New(), MediaObject: testMedia(), Status: StatusPublished, Rating: rating(5),
+			Body: "<p>хуйня</p>", PublicBody: "<p>хуйня</p>", Revision: 3, PublishedRevision: &revision,
+		}
+		if changed, err := item.Publish(); err != nil || changed {
+			t.Fatalf("changed=%v err=%v", changed, err)
+		}
+		if err := item.SaveDraft(Draft{Rating: rating(6), Body: item.Body}, MaxBodyLen); err != nil {
+			t.Fatal(err)
+		}
+		publish(t, &item, "body", "хуйня")
+	})
+}

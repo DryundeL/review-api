@@ -552,6 +552,9 @@ func mapReviewError(err error) error {
 		if field.Reason != "" {
 			details["reason"] = field.Reason
 		}
+		if field.Word != "" {
+			details["word"] = field.Word
+		}
 		return &httperr.Error{
 			Status:  http.StatusUnprocessableEntity,
 			Code:    "VALIDATION_ERROR",

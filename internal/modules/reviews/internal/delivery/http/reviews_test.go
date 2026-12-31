@@ -36,6 +36,13 @@ func TestMapReviewErrorReason(t *testing.T) {
 	if details["field"] != "body" || details["reason"] != "too_long" {
 		t.Fatalf("details=%v", httpErr.Details)
 	}
+	if _, ok := details["word"]; ok {
+		t.Fatalf("empty word is in details: %v", details)
+	}
+	if !errors.As(mapReviewError(contract.FieldError{Field: "body", Reason: domain.ReasonProfanity, Word: "слово"}), &httpErr) ||
+		httpErr.Details.(map[string]string)["word"] != "слово" || strings.Contains(httpErr.Message, "слово") {
+		t.Fatalf("want the word in details only: %+v", httpErr)
+	}
 	for _, reason := range []string{domain.ReasonTooManyPhotos, domain.ReasonPhotoNotFound, domain.ReasonUltimateRequired} {
 		wrapped := fmt.Errorf("save review draft: %w", contract.FieldError{Field: "body", Reason: reason})
 		if !errors.As(mapReviewError(wrapped), &httpErr) || httpErr.Status != http.StatusUnprocessableEntity || httpErr.Details.(map[string]string)["reason"] != reason {

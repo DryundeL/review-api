@@ -108,6 +108,26 @@ func isBodyTag(name string) bool {
 	}
 }
 
+// plainText is the text as it is read: inline tags and spoiler marks join their neighbours, blocks do not.
+func plainText(body string) string {
+	var out strings.Builder
+	tokens := htmlparser.NewTokenizer(strings.NewReader(body))
+	for {
+		switch tokens.Next() {
+		case htmlparser.ErrorToken:
+			return strings.ReplaceAll(out.String(), "||", "")
+		case htmlparser.TextToken:
+			out.Write(tokens.Text())
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken, htmlparser.EndTagToken:
+			name, _ := tokens.TagName()
+			switch string(name) {
+			case "p", "br", "ul", "ol", "li", "blockquote", "pre", "h3", "img":
+				out.WriteByte('\n')
+			}
+		}
+	}
+}
+
 func (p Photo) tag() string {
 	return `<img src="` + html.EscapeString(p.URL) + `" width="` + strconv.Itoa(p.Width) + `" height="` + strconv.Itoa(p.Height) + `">`
 }

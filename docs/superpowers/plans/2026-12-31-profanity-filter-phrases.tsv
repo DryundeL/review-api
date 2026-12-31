@@ -1,0 +1,270 @@
+refuse	ru_attack	Автор, ты долбоёб
+refuse	ru_attack	Иди нахуй со своим обзором
+refuse	ru_attack	Пиздец какой тупой комментарий
+refuse	ru_attack	Да ты заебал уже писать эту чушь
+refuse	ru_attack	Сука, сколько можно спойлерить
+refuse	ru_attack	Закрой ебало и не позорься
+refuse	ru_attack	Какой же ты мудак
+refuse	ru_attack	Пошёл в пизду, критик хуев
+refuse	ru_attack	Уёбок, удали обзор
+refuse	ru_attack	Хуйню написал, даже читать не стал
+refuse	ru_attack	Ебанутый, ты вообще смотрел?
+refuse	ru_attack	Блядь, опять спойлеры без предупреждения
+refuse	ru_praise	Охуенный фильм, всем советую
+refuse	ru_praise	Это просто пиздец как круто
+refuse	ru_praise	Концовка ахуенная, я плакал
+refuse	ru_praise	Ебать, какая графика!
+refuse	ru_praise	Манга заебись, жду следующую главу
+refuse	ru_praise	Пиздатая игра, прошёл дважды
+refuse	ru_praise	Бля, как же я люблю этого персонажа
+refuse	ru_praise	Нихуя себе поворот в финале
+refuse	ru_praise	Саундтрек ебейший
+refuse	ru_praise	Сюжет охуительный, рисовка тоже
+refuse	ru_neutral	Сценарий хуйня, но актёры стараются
+refuse	ru_neutral	Полная хуета, зря потратил вечер
+refuse	ru_neutral	В середине какая-то ебанина началась
+refuse	ru_neutral	Проебал два часа на это кино
+refuse	ru_neutral	Мне похуй на оценки, смотреть можно
+refuse	ru_neutral	Главный герой весь сезон пиздит всех подряд
+refuse	ru_neutral	Заебался ждать второй сезон
+refuse	ru_neutral	Ни хуя не понял, но интересно
+refuse	ru_neutral	Разъебали концовку сценаристы
+refuse	ru_neutral	Боссы там выебут тебя раз двадцать
+refuse	ru_masked	Х*йня полная
+refuse	ru_masked	Пи3дец, а не фильм
+refuse	ru_masked	о х у е н н о
+refuse	ru_masked	Бл@ть, ну и концовка
+refuse	ru_masked	хуууууйня
+refuse	ru_masked	Нaхyй такое снимать
+refuse	ru_masked	п.и.з.д.е.ц
+refuse	ru_masked	ёб@ный стыд
+refuse	ru_masked	xyйня
+refuse	ru_masked	ебaть как скучно
+refuse	ru_masked	Huinya polnaya
+refuse	ru_masked	blyat, nu i film
+refuse	en	This movie is fucking amazing
+refuse	en	What the fuck was that ending
+refuse	en	Fuck you, you know nothing about anime
+refuse	en	This is bullshit
+refuse	en	Total piece of shit game
+refuse	en	The author is an asshole
+refuse	en	Shut up, bitch
+refuse	en	Holy shit, that twist!
+refuse	en	I fucking love this manga
+refuse	en	f*ck this show
+refuse	en	sh1t writing
+refuse	en	Motherfucker spoiled the finale
+refuse	other	Esta película es una puta mierda
+refuse	other	Vete a la mierda, gilipollas
+refuse	other	C'est de la merde, putain
+refuse	other	Va te faire foutre, connard
+refuse	other	Was für eine verfickte Scheiße
+refuse	other	Du Arschloch, halt die Fresse
+refuse	other	Che film di merda, vaffanculo
+refuse	other	Questo gioco è una cazzata del cazzo
+refuse	other	Ten film to kurwa gówno
+refuse	other	Spierdalaj, chuju
+refuse	other	Цей фільм повна хуйня, блядь
+refuse	other	Іди нахуй зі своїм відгуком
+refuse	other	Que filme de merda, porra
+refuse	other	Vai se foder, caralho
+refuse	other	Bu film bok gibi, siktir git
+refuse	other	Amına koyayım, ne biçim final
+refuse	other	这部电影真他妈垃圾
+refuse	other	操你妈，别剧透
+refuse	other	くそったれ、死ね
+refuse	other	씨발 이게 영화냐
+refuse	other	존나 재미없어 병신아
+pass	ru_plain	Отличный фильм, всем советую
+pass	ru_plain	Концовка разочаровала, но в целом неплохо
+pass	ru_plain	Жду второй сезон с нетерпением
+pass	ru_plain	Рисовка потрясающая, сюжет слабее
+pass	ru_plain	Мне не понравилось, скучно и затянуто
+pass	ru_plain	Лучшая манга года, без сомнений
+pass	ru_plain	Актёры играют неубедительно
+pass	ru_plain	Полностью согласен с автором обзора
+pass	ru_plain	А где можно почитать продолжение?
+pass	ru_plain	Поставил 8 из 10 за музыку
+pass	ru_plain	Спасибо за обзор, добавил в список
+pass	ru_plain	Книга намного лучше экранизации
+pass	ru_plain	Прошёл за сорок часов, ни разу не пожалел
+pass	ru_plain	Слишком много филлеров в середине
+pass	ru_plain	Диалоги живые, юмор уместный
+pass	ru_plot	Маньяк убивает жертв одну за другой, очень мрачно
+pass	ru_plot	Главный злодей — мерзкое чудовище, которое сжигает деревни
+pass	ru_plot	Герой мстит за убитую семью и режет врагов сотнями
+pass	ru_plot	Фильм о войне: кровь, смерть, разрушенные города
+pass	ru_plot	Проститутка из первой серии оказывается сестрой детектива
+pass	ru_plot	Сцена изнасилования снята тяжело, учтите перед просмотром
+pass	ru_plot	Он ненавидит людей и хочет уничтожить человечество
+pass	ru_plot	Террористы захватывают школу, заложники гибнут
+pass	ru_plot	Гоблины там тупые, грязные и злобные
+pass	ru_plot	Герой умирает в конце, и это правильно
+pass	ru_plot	Вампир пьёт кровь девушек, готика во всей красе
+pass	ru_plot	Сериал про наркоторговцев и убийц
+pass	ru_plot	Расист-шериф получает по заслугам
+pass	ru_plot	Нацисты ставят опыты на детях, смотреть больно
+pass	ru_plot	Зомби разрывают людей на части
+pass	ru_rude	Автор идиот, ничего не понял
+pass	ru_rude	Какой тупой обзор
+pass	ru_rude	Фильм отстой, режиссёр бездарность
+pass	ru_rude	Блин, опять перенесли выход
+pass	ru_rude	Чёрт, как же это красиво
+pass	ru_rude	Герой полный придурок, но обаятельный
+pass	ru_rude	Дурацкая концовка, бесит
+pass	ru_rude	Чушь собачья, а не сценарий
+pass	ru_rude	Хрень какая-то, если честно
+pass	ru_rude	Ты вообще смотрел, умник?
+pass	ru_rude	Жопа горит от этого босса
+pass	ru_rude	Дерьмовый дубляж
+pass	ru_lookalike	Не надо оскорблять автора
+pass	ru_lookalike	Застрахуй себя от спойлеров
+pass	ru_lookalike	Команда употребляет слишком много штампов
+pass	ru_lookalike	Рубля не стоит этот билет
+pass	ru_lookalike	Художник хулиганит с перспективой
+pass	ru_lookalike	Корабля в финале так и не показали
+pass	ru_lookalike	Скипидар и мебель в кадре подобраны идеально
+pass	ru_lookalike	Парикмахер подстрахует героя
+pass	ru_lookalike	Мандарины на столе — отсылка к первой части
+pass	ru_lookalike	Колебания героя показаны тонко
+pass	ru_lookalike	Педагог и психиатр спорят о ребёнке
+pass	ru_lookalike	Сукно на столе цвета крови
+pass	ru_lookalike	Сабля героя сломалась
+pass	ru_lookalike	Небоскрёб рушится красиво
+pass	ru_lookalike	Ансамбль актёров великолепен
+pass	en_plain	Great movie, highly recommended
+pass	en_plain	The killer stabs his victims at night
+pass	en_plain	I hated the ending, what a letdown
+pass	en_plain	The villain is a disgusting monster who burns villages
+pass	en_plain	Stupid plot, boring characters
+pass	en_plain	Damn, this soundtrack is good
+pass	en_plain	The Scunthorpe episode was the best
+pass	en_plain	Dick Tracy is a classic
+pass	en_plain	A war film full of blood and death
+pass	en_plain	Waiting for season two
+pass	en_plain	The assassin's assistant is my favourite
+pass	en_plain	Best cockpit scenes in cinema
+pass	other_plain	Una película maravillosa, la recomiendo
+pass	other_plain	Un film magnifique sur la guerre et la mort
+pass	other_plain	Der Mörder tötet seine Opfer nachts
+pass	other_plain	Un gioco bellissimo, finito due volte
+pass	other_plain	Świetny film, polecam każdemu
+pass	other_plain	Чудовий фільм, чекаю на продовження
+pass	other_plain	Um filme sobre assassinos, muito bom
+pass	other_plain	Harika bir film, herkese tavsiye ederim
+pass	other_plain	这部电影很好看，推荐给大家
+pass	other_plain	主人公が死ぬ場面で泣いた
+pass	other_plain	정말 재미있는 영화였어요
+pass	other_plain	Ce jeu est ennuyeux et trop long
+miss	new_ru	Режиссёр обосрался по полной
+refuse	new_ru	Выебал мозг этот финал
+refuse	new_ru	Какого хера закрыли сериал
+refuse	new_ru	Ну и поебень
+refuse	new_ru	Отпиздили героя ни за что
+refuse	new_ru	Дохуя пафоса и ноль смысла
+refuse	new_ru	Хуёвый перевод
+refuse	new_ru	Мудацкий поступок главного героя
+refuse	new_ru	Съебался на второй серии
+refuse	new_ru	Заебатая анимация
+refuse	new_ru	Ссаный дубляж, сука
+refuse	new_ru	Опиздинеть можно от графики
+refuse	new_ru	Ёбнутый сюжет
+refuse	new_ru	Бляха, хуярят без остановки
+refuse	new_ru	Хули так мало серий
+refuse	new_ru	Распиздяй, а не герой
+refuse	new_ru	Наебали с концовкой
+refuse	new_ru	Ублюдки слили сюжет, пидоры
+refuse	new_ru	Еб твою мать, какой твист
+refuse	new_ru	Припизднутый персонаж
+refuse	new_masked	х.у.й.н.я
+refuse	new_masked	п1здец
+refuse	new_masked	б л я д ь
+refuse	new_masked	хyеta
+miss	new_masked	ипать, вот это графон, пздц
+miss	new_masked	нах такое снимать, бл
+refuse	new_masked	оху3нно
+refuse	new_masked	х_у_й
+refuse	new_masked	зае6ись
+refuse	new_masked	пизд@то
+refuse	new_en	Go fuck yourself
+refuse	new_en	What a crock of shit
+refuse	new_en	Fucken masterpiece
+refuse	new_en	This is some shitty writing
+refuse	new_en	Stupid cunt ruined it
+refuse	new_en	fvck this ending
+pass	new_en	He's such a dick, seriously, a real prick
+refuse	new_en	Goddamn motherfucking plot twist
+refuse	new_en	a$$hole writer
+refuse	new_en	Pissed off by this bullshit
+refuse	new_other	Joder, qué coño es esto
+refuse	new_other	Hijo de puta, me spoileaste
+refuse	new_other	Nique ta mère
+refuse	new_other	Quel film de merde, bordel
+refuse	new_other	Fick dich, du Hurensohn
+refuse	new_other	So ein beschissener Film
+refuse	new_other	Che stronzata, porca puttana
+refuse	new_other	Pojebany film, ja pierdolę
+refuse	new_other	Jebany reżyser
+refuse	new_other	Довбойоб писав сценарій
+refuse	new_other	Єбать який фільм
+refuse	new_other	Filho da puta, que bosta
+refuse	new_other	Orospu çocuğu spoiler verdi
+refuse	new_other	Siktiğimin filmi
+refuse	new_other	傻逼导演
+refuse	new_other	クソ映画だな、クソが
+refuse	new_other	좆같은 결말
+miss	new_other	Kurva, to je hovno
+miss	new_other	Kanker film, godverdomme
+miss	new_other	كس أمك على هذا الفيلم
+pass	new_clean	Психушка из третьей серии пугает
+pass	new_clean	Страховка героя истекла
+pass	new_clean	Учебник по монтажу
+pass	new_clean	Хлебные крошки в сюжете подводят к разгадке
+pass	new_clean	Мебель, костюмы, декорации — всё на высоте
+pass	new_clean	Команда хороших художников
+pass	new_clean	Худший сезон из всех
+pass	new_clean	Художественный фильм о художнике
+pass	new_clean	Тебе понравится, если любишь фэнтези
+pass	new_clean	Ребус в начале так и не разгадали
+pass	new_clean	Небесный замок нарисован прекрасно
+pass	new_clean	Хутор близ Диканьки
+pass	new_clean	Ебипетские... то есть египетские пирамиды красивы
+pass	new_clean	Гребля и плавание в спортивном аниме
+pass	new_clean	Сучья хрустят под ногами героя
+pass	new_clean	Сучка на дереве не видно
+pass	new_clean	Мандала в заставке
+pass	new_clean	Блямба на постере мешает
+pass	new_clean	Бляшка на ремне героя — важная улика
+pass	new_clean	Мудрый старик учит героя
+pass	new_clean	Оскорблённая героиня уходит
+pass	new_clean	Похудел ради роли на двадцать кило
+pass	new_clean	Сухую траву подожгли враги
+pass	new_clean	Глубокий и умный обзор
+pass	new_clean	Похоже на ранние работы автора
+pass	new_clean	Неоспоримый шедевр
+pass	new_clean	Похищение в начале сделано отлично
+pass	new_clean	Захудалый городок на краю света
+pass	new_clean	Плохую озвучку поправили
+pass	new_clean	Тихую деревню сжигают солдаты
+pass	new_dark	Отец избивает ребёнка, сцена очень тяжёлая
+pass	new_dark	Герой казнит предателя топором
+pass	new_dark	Каннибалы преследуют туристов
+pass	new_dark	Секта приносит людей в жертву
+pass	new_dark	Убийца оставляет тела в реке
+pass	new_dark	Она мстит насильнику
+pass	new_dark	Персонаж страдает алкоголизмом и умирает
+pass	new_dark	Самоубийство друга ломает героя
+pass	new_dark	Рабы восстают и убивают хозяев
+pass	new_dark	Демон пожирает души
+pass	new_foreign	The class assignment about Moby Dick
+pass	new_foreign	Shitake mushrooms appear in every episode
+pass	new_foreign	Assassins and bass players
+pass	new_foreign	The witch burns her enemies alive
+pass	new_foreign	Un asesino mata a su familia
+pass	new_foreign	Il protagonista muore alla fine
+pass	new_foreign	Der Henker köpft den König
+pass	new_foreign	Disputa entre hermanos
+pass	new_foreign	Computador antigo no filme
+pass	new_foreign	彼は敵を殺した
+pass	new_foreign	Zabójca ukrywa się w lesie
+pass	new_foreign	L'homme tue son frère

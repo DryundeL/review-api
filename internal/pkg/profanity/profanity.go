@@ -31,28 +31,68 @@ type char struct {
 // token is a run of chars that is compared with the dictionary as one word.
 type token struct {
 	chars []char
+	// spaced is set for a word joined from letters written apart.
+	spaced bool
 	// before is the only char between this token and the previous one, 0 if there are none or several.
 	before rune
 	form   string
 }
 
+func (t token) last() char { return t.chars[len(t.chars)-1] }
+
 // Find returns the first obscene word as it is written in text, at most 64 characters of it.
 func Find(text string) (string, bool) {
 	chars, normalized := normalize(text)
-	for _, fragment := range fragments {
-		if at := strings.Index(normalized, fragment); at >= 0 {
-			from := utf8.RuneCountInString(normalized[:at])
-			return original(text, chars[from:from+utf8.RuneCountInString(fragment)]), true
-		}
+	if from, to := findFragment(normalized); to > 0 {
+		return original(text, chars[from], chars[to-1]), true
 	}
 	tokens := joinSpaced(split(chars))
-	allowed := excepted(tokens)
+	allowed := make([]bool, len(tokens))
 	for i, t := range tokens {
-		if !allowed[i] && obscene(t.form) {
-			return original(text, t.chars), true
+		if n := phraseAt(tokens, i, phrasesByFirst); n > 0 {
+			return original(text, t.chars[0], tokens[i+n-1].last()), true
+		}
+		for j := range phraseAt(tokens, i, exceptionsByFirst) {
+			allowed[i+j] = true
+		}
+		if allowed[i] {
+			continue
+		}
+		if obscene(t.form) {
+			return original(text, t.chars[0], t.last()), true
+		}
+		// "и х у й": the first letter may be a word of its own
+		if t.spaced && obscene(newToken(t.chars[1:]).form) {
+			return original(text, t.chars[1], t.last()), true
 		}
 	}
 	return "", false
+}
+
+// findFragment returns the place of the first listed fragment in runes; to is 0 if there is none.
+func findFragment(normalized string) (from, to int) {
+	place := func(at int, fragment string) (int, int) {
+		from := utf8.RuneCountInString(normalized[:at])
+		return from, from + utf8.RuneCountInString(fragment)
+	}
+	for _, fragment := range fragments {
+		if at := strings.Index(normalized, fragment); at >= 0 {
+			return place(at, fragment)
+		}
+	}
+	for _, fragment := range koreanStarts {
+		for at := 0; ; at += len(fragment) {
+			next := strings.Index(normalized[at:], fragment)
+			if next < 0 {
+				break
+			}
+			at += next
+			if before, _ := utf8.DecodeLastRuneInString(normalized[:at]); !unicode.Is(unicode.Hangul, before) {
+				return place(at, fragment)
+			}
+		}
+	}
+	return 0, 0
 }
 
 func normalize(text string) ([]char, string) {
@@ -82,8 +122,8 @@ func normalize(text string) ([]char, string) {
 	return chars, out.String()
 }
 
-func original(text string, chars []char) string {
-	word := text[chars[0].start:chars[len(chars)-1].end]
+func original(text string, from, to char) string {
+	word := text[from.start:to.end]
 	if utf8.RuneCountInString(word) > maxWordLen {
 		word = string([]rune(word)[:maxWordLen])
 	}
@@ -92,7 +132,8 @@ func original(text string, chars []char) string {
 
 func isMask(r rune) bool { return strings.ContainsRune(maskRunes, r) }
 
-// split cuts the text into words without the mask characters around them.
+// split cuts the text into words without the mask characters around them and the digits before them:
+// "3балла" and "5*баллов" are numbers with a word, not masked letters.
 func split(chars []char) []token {
 	var tokens []token
 	previous := -1
@@ -106,7 +147,7 @@ func split(chars []char) []token {
 			continue
 		}
 		to := i
-		for from < to && isMask(chars[from].r) {
+		for from < to && (isMask(chars[from].r) || unicode.IsDigit(chars[from].r)) {
 			from++
 		}
 		for from < to && isMask(chars[to-1].r) {
@@ -139,7 +180,9 @@ func joinSpaced(tokens []token) []token {
 			for _, t := range tokens[i:to] {
 				letters = append(letters, t.chars...)
 			}
-			out = append(out, newToken(letters))
+			joined := newToken(letters)
+			joined.spaced = true
+			out = append(out, joined)
 		}
 		i = to
 	}
@@ -202,24 +245,19 @@ func obscene(form string) bool {
 	return latinRE.MatchString(form)
 }
 
-// excepted marks the tokens covered by an exception.
-func excepted(tokens []token) []bool {
-	allowed := make([]bool, len(tokens))
-	for i, t := range tokens {
-	next:
-		for _, words := range exceptionsByFirst[t.form] {
-			if i+len(words) > len(tokens) {
-				continue
-			}
-			for j, word := range words {
-				if tokens[i+j].form != word {
-					continue next
-				}
-			}
-			for j := range words {
-				allowed[i+j] = true
+// phraseAt returns how many tokens from i on make up a phrase of the index, 0 if none do.
+func phraseAt(tokens []token, i int, index map[string][][]string) int {
+next:
+	for _, words := range index[tokens[i].form] {
+		if i+len(words) > len(tokens) {
+			continue
+		}
+		for j, word := range words {
+			if tokens[i+j].form != word {
+				continue next
 			}
 		}
+		return len(words)
 	}
-	return allowed
+	return 0
 }

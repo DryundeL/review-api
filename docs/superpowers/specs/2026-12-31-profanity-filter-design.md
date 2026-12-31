@@ -88,6 +88,10 @@ plain text.
 ## Known limits
 
 - New masking and rare words get through until the dictionary is extended.
+- A masked first letter (`$hit`, `*баный`, `3бать`) gets through: "3балла" and "*билет" would be refused otherwise.
+  For the same reason `#` does not stand for "е", and a word with two digits in a row is a number.
+- "Хера", "Fick" and "Nique" are names; they are refused only in phrases such as "какого хера".
+- "Сучки" and "суки" are refused also as branches and as the name Suki, except in listed phrases.
 - A title that is itself obscene, such as "Сука любовь", cannot be named in a review without an exception.
 
 ## Testing

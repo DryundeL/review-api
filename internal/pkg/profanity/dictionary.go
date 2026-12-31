@@ -71,6 +71,7 @@ var koreanStarts = []string{"병신", "존나"}
 // exceptions are clean words and phrases that match a pattern, in the same form as words are compared.
 var exceptions = []string{
 	"сучка на дереве", "сучки на дереве", "без сучка", "на суку", "суки уотерхаус",
+	"сука любовь", // the film Amores perros
 }
 
 // masks lists what may stand in place of a letter. There is no "#" for "е": it glues hashtags.

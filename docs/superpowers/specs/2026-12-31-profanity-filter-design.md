@@ -92,7 +92,7 @@ plain text.
   For the same reason `#` does not stand for "е", and a word with two digits in a row is a number.
 - "Хера", "Fick" and "Nique" are names; they are refused only in phrases such as "какого хера".
 - "Сучки" and "суки" are refused also as branches and as the name Suki, except in listed phrases.
-- A title that is itself obscene, such as "Сука любовь", cannot be named in a review without an exception.
+- A title that is itself obscene cannot be named in a review without an exception. "Сука любовь" has one.
 
 ## Testing
 

@@ -123,6 +123,10 @@ func TestPhraseMakesWordObscene(t *testing.T) {
 func TestExceptionCoversOnlyItsWord(t *testing.T) {
 	for text, want := range map[string]string{
 		"сучка на дереве":         "",
+		"Сука любовь":             "",
+		"фильм «Сука-любовь»!":    "",
+		"Сука любовь, вот сука":   "сука",
+		"любовь сука":             "сука",
 		"сучка на дереве, хуйня":  "хуйня",
 		"застрахуй эту хуйню":     "хуйню",
 		"shitake and bullshit":    "bullshit",

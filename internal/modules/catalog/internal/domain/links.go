@@ -52,6 +52,15 @@ var linkRules = map[string]linkRule{
 	"netflix":     {kinds: kindEpisodic | kindFilm, domains: []string{"netflix.com"}},
 	"crunchyroll": {kinds: kindEpisodic | kindFilm, domains: []string{"crunchyroll.com"}},
 
+	"ivi":     {kinds: kindEpisodic | kindFilm, domains: []string{"ivi.ru", "ivi.tv"}},
+	"okko":    {kinds: kindEpisodic | kindFilm, domains: []string{"okko.tv"}},
+	"kion":    {kinds: kindEpisodic | kindFilm, domains: []string{"kion.ru"}},
+	"wink":    {kinds: kindEpisodic | kindFilm, domains: []string{"wink.ru"}},
+	"premier": {kinds: kindEpisodic | kindFilm, domains: []string{"premier.one"}},
+	"start":   {kinds: kindEpisodic | kindFilm, domains: []string{"start.ru"}},
+	"smotrim": {kinds: kindEpisodic | kindFilm, domains: []string{"smotrim.ru"}},
+	"mosfilm": {kinds: kindEpisodic | kindFilm, domains: []string{"mosfilm.ru"}},
+
 	"steam":         {kinds: kindGame, domains: []string{"store.steampowered.com"}},
 	"gog":           {kinds: kindGame, domains: []string{"gog.com"}},
 	"epic":          {kinds: kindGame, domains: []string{"store.epicgames.com"}},

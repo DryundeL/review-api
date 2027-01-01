@@ -165,6 +165,15 @@ func TestLinks(t *testing.T) {
 		{"manga", Link{Kind: "mal", URL: "https://myanimelist.net/manga/2"}},
 		{"book", Link{Kind: "wikipedia", URL: "https://ru.wikipedia.org/wiki/X"}},
 		{"book", Link{Kind: "official", URL: "https://author.example/"}},
+		{"movie", Link{Kind: "ivi", URL: "https://www.ivi.ru/watch/105730"}},
+		{"cartoon_series", Link{Kind: "ivi", URL: "https://www.ivi.tv/watch/masha_i_medved"}},
+		{"movie", Link{Kind: "okko", URL: "https://okko.tv/movie/x"}},
+		{"series", Link{Kind: "kion", URL: "https://kion.ru/video/serial/1"}},
+		{"series", Link{Kind: "wink", URL: "https://wink.ru/series/x"}},
+		{"series", Link{Kind: "premier", URL: "https://premier.one/show/x"}},
+		{"series", Link{Kind: "start", URL: "https://start.ru/watch/x"}},
+		{"cartoon_series", Link{Kind: "smotrim", URL: "https://smotrim.ru/brand/70953"}},
+		{"movie", Link{Kind: "mosfilm", URL: "https://cinema.mosfilm.ru/films/35142/"}},
 	}
 	for _, tc := range ok {
 		if _, err := importInfo(t, tc.typ, Info{Links: []Link{tc.link}}); err != nil {
@@ -189,6 +198,10 @@ func TestLinks(t *testing.T) {
 		{"private ip", "book", Link{Kind: "official", URL: "https://10.0.0.1/"}},
 		{"localhost", "book", Link{Kind: "official", URL: "https://localhost/"}},
 		{"empty", "book", Link{Kind: "official", URL: ""}},
+		{"cinema for a book", "book", Link{Kind: "ivi", URL: "https://www.ivi.ru/watch/1"}},
+		{"cinema for a game", "game", Link{Kind: "okko", URL: "https://okko.tv/movie/x"}},
+		{"cinema on another cinema's host", "movie", Link{Kind: "ivi", URL: "https://okko.tv/movie/x"}},
+		{"cinema lookalike", "movie", Link{Kind: "start", URL: "https://kickstart.ru/watch/x"}},
 	}
 	for _, tc := range bad {
 		t.Run(tc.name, func(t *testing.T) {

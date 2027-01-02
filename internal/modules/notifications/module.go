@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	battlescontract "review-api/internal/modules/battles/contract"
+	gamificationcontract "review-api/internal/modules/gamification/contract"
 	listscontract "review-api/internal/modules/lists/contract"
 	"review-api/internal/modules/notifications/internal/application/command"
 	"review-api/internal/modules/notifications/internal/application/consumer"
@@ -75,6 +76,7 @@ type Module struct {
 	battleVoted     *consumer.BattleVotedHandler
 	listVoted       *consumer.ListVotedHandler
 	followRequested *consumer.FollowRequestedHandler
+	unlocked        *consumer.UnlockedHandler
 	users           UserResolver
 	auth            echo.MiddlewareFunc
 }
@@ -93,6 +95,7 @@ func New(deps Dependencies) *Module {
 		voted:           consumer.NewVotedHandler(create, deps.Reviews),
 		followed:        consumer.NewFollowedHandler(create),
 		followRequested: consumer.NewFollowRequestedHandler(create),
+		unlocked:        consumer.NewUnlockedHandler(create),
 		users:           deps.Users,
 		auth:            deps.Auth,
 	}
@@ -134,5 +137,8 @@ func (m *Module) RegisterConsumers(d *eventbus.Dispatcher) {
 	}
 	if m.listVoted != nil {
 		d.Subscribe(listscontract.EventResultVoted, m.listVoted.Handle)
+	}
+	if m.unlocked != nil {
+		d.Subscribe(gamificationcontract.EventUnlockGranted, m.unlocked.Handle)
 	}
 }

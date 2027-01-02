@@ -31,6 +31,9 @@ func TestBody(t *testing.T) {
 		{Facts{TypeFollow, "@ann", "", 5}, "@ann и ещё 4 подписываются на вас", "@ann and 4 others followed you"},
 		{Facts{TypeFollowRequest, "@ann", "", 1}, "@ann хочет подписаться на вас", "@ann wants to follow you"},
 		{Facts{TypeFollowApproved, "@ann", "", 1}, "@ann принимает вашу заявку", "@ann accepted your follow request"},
+		{Facts{TypeAchievement, "", "First review", 1}, "Получено достижение «First review»", "Achievement unlocked: “First review”"},
+		{Facts{TypeAchievement, "", "First review", 3}, "Получено достижение «First review» и ещё 2", "Achievement unlocked: “First review” and 2 more"},
+		{Facts{TypeAchievement, "", "", 1}, "Получено новое достижение", "New achievement unlocked"},
 	} {
 		if got := Body(i18n.RU, tc.facts); got != tc.ru {
 			t.Errorf("ru: got %q want %q", got, tc.ru)

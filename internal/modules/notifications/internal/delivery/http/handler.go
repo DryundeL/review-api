@@ -201,9 +201,10 @@ type inboxItemJSON struct {
 	Type  string `json:"type"`
 	Title string `json:"title"`
 	Body  string `json:"body"`
-	// Count is the number of people in the card, for battle_vote the votes in the battle.
+	// Count is the number of people in the card, for battle_vote the votes in the battle,
+	// for achievement the achievements.
 	Count int `json:"count"`
-	// Actors are up to three latest people, newest first; empty for battle_vote.
+	// Actors are up to three latest people, newest first; empty for battle_vote and achievement.
 	Actors          []actorJSON `json:"actors"`
 	Subject         string      `json:"subject,omitempty"`
 	Excerpt         string      `json:"excerpt,omitempty"`

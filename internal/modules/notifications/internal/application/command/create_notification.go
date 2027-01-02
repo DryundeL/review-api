@@ -59,9 +59,10 @@ type CreateInput struct {
 	// NotificationID is stable across event retries; zero generates a new ID.
 	NotificationID uuid.UUID
 	RecipientID    uuid.UUID
-	ActorID        uuid.UUID
-	TypeName       string
-	// Subject is the title of the review or top, or the question of the battle.
+	// ActorID is the person behind the event; only TypeAchievement has none.
+	ActorID  uuid.UUID
+	TypeName string
+	// Subject is the title of the review, top or achievement, or the question of the battle.
 	Subject string
 	// Comment is the full comment text; only its excerpt is stored.
 	Comment string
@@ -73,6 +74,8 @@ type CreateInput struct {
 	ParentCommentID *uuid.UUID
 	ResultID        *uuid.UUID
 	BattleID        *uuid.UUID
+	// AchievementID only tells repeats apart; it is not stored in the card.
+	AchievementID *uuid.UUID
 }
 
 // grouping is the policy of how events of each type share a card.
@@ -89,6 +92,10 @@ func (in CreateInput) grouping() ports.Grouping {
 		g.Key, g.OncePerActor = "battle_vote:"+in.BattleID.String(), true
 	case in.TypeName == domain.TypeFollowRequest:
 		g.Key = "follow_request:" + in.ActorID.String()
+	case in.TypeName == domain.TypeAchievement && in.AchievementID != nil:
+		// The card collects different achievements, but each of them counts once per user.
+		g.Key, g.OnceKey = "achievement", "achievement:"+in.AchievementID.String()
+		g.ActorID, g.OncePerActor, g.CountActors = in.RecipientID, true, true
 	}
 	return g
 }
@@ -97,7 +104,14 @@ func (in CreateInput) grouping() ports.Grouping {
 // Type disabled → no-op. An event that joins an unread card is silent.
 // allow_notifications=false → inbox only, no bot.
 func (h *CreateNotificationHandler) Handle(ctx context.Context, in CreateInput) error {
-	if in.RecipientID == uuid.Nil || in.ActorID == uuid.Nil || in.TypeName == "" {
+	if in.RecipientID == uuid.Nil || in.TypeName == "" {
+		return nil
+	}
+	if in.TypeName == domain.TypeAchievement {
+		if in.AchievementID == nil {
+			return nil
+		}
+	} else if in.ActorID == uuid.Nil {
 		return nil
 	}
 	if in.RecipientID == in.ActorID {
@@ -131,11 +145,14 @@ func (h *CreateNotificationHandler) Handle(ctx context.Context, in CreateInput) 
 		CreatedAt:       h.now().UTC(),
 	}
 	actorName := ""
-	if in.TypeName == domain.TypeBattleVote {
+	switch in.TypeName {
+	case domain.TypeBattleVote:
 		// Nobody can see who voted in a battle, its author included.
 		item.ActorID = nil
 		item.Total = max(in.Votes, 1)
-	} else {
+	case domain.TypeAchievement:
+		item.ActorID = nil
+	default:
 		actor, err := h.users.UserRef(ctx, in.ActorID)
 		if err != nil {
 			return fmt.Errorf("create notification: actor: %w", err)

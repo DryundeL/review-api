@@ -50,7 +50,7 @@ platform → auth → users, media → catalog, billing → reviews → lists, b
 | `battle.voted` | battles | notifications, gamification |
 | `list_result.voted` | lists | notifications, gamification |
 | `media_object.created` | catalog | — (аудит/поиск) |
-| `unlock.granted` | gamification | notifications, users — позже |
+| `unlock.granted` | gamification | notifications (users — позже) |
 
 Синхронно между BC — только `contract` (чтение, ACL). Side effects после write — только outbox в той же TX, что aggregate.
 

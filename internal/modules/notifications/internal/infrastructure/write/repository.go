@@ -49,6 +49,7 @@ const enabledSQL = `CASE t.name
 		WHEN 'follow' THEN COALESCE(s.follow_enabled, TRUE)
 		WHEN 'follow_request' THEN COALESCE(s.follow_request_enabled, TRUE)
 		WHEN 'follow_approved' THEN COALESCE(s.follow_approved_enabled, TRUE)
+		WHEN 'achievement' THEN COALESCE(s.achievement_enabled, TRUE)
 		ELSE FALSE
 	END`
 
@@ -89,7 +90,8 @@ func (r *Repository) Patch(ctx context.Context, userID uuid.UUID, enabled map[st
 		    comment_reply_enabled = COALESCE($6, comment_reply_enabled),
 		    follow_enabled = COALESCE($7, follow_enabled),
 		    follow_request_enabled = COALESCE($8, follow_request_enabled),
-		    follow_approved_enabled = COALESCE($9, follow_approved_enabled)
+		    follow_approved_enabled = COALESCE($9, follow_approved_enabled),
+		    achievement_enabled = COALESCE($10, achievement_enabled)
 		WHERE user_id = $1
 	`
 	value := func(name string) *bool {
@@ -102,6 +104,7 @@ func (r *Repository) Patch(ctx context.Context, userID uuid.UUID, enabled map[st
 		value(domain.TypeLike), value(domain.TypeListLike), value(domain.TypeBattleVote),
 		value(domain.TypeComment), value(domain.TypeCommentReply),
 		value(domain.TypeFollow), value(domain.TypeFollowRequest), value(domain.TypeFollowApproved),
+		value(domain.TypeAchievement),
 	); err != nil {
 		return fmt.Errorf("patch notification settings: %w", err)
 	}
@@ -132,7 +135,7 @@ func (r *Repository) Save(ctx context.Context, item ports.Notification, group po
 	const query = `
 		WITH first_time AS (
 			INSERT INTO notification_actors (user_id, group_key, actor_id, created_at)
-			SELECT $2::uuid, $14::text, $15::uuid, $13::timestamptz WHERE $16::boolean
+			SELECT $2::uuid, COALESCE(NULLIF($18::text, ''), $14::text), $15::uuid, $13::timestamptz WHERE $16::boolean
 			ON CONFLICT DO NOTHING
 			RETURNING 1
 		)
@@ -155,7 +158,7 @@ func (r *Repository) Save(ctx context.Context, item ports.Notification, group po
 	err := r.queryRow(ctx, query,
 		item.ID, item.UserID, item.TypeName, item.ActorID, item.Subject, item.Excerpt, item.Total,
 		item.ReviewID, item.CommentID, item.ParentCommentID, item.ResultID, item.BattleID, item.CreatedAt.UTC(),
-		group.Key, group.ActorID, group.OncePerActor, group.CountActors,
+		group.Key, group.ActorID, group.OncePerActor, group.CountActors, group.OnceKey,
 	).Scan(&created)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

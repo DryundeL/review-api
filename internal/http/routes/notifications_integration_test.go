@@ -309,9 +309,47 @@ func TestNotificationsIntegration(t *testing.T) {
 		pushes()
 	})
 
+	t.Run("achievements share a card", func(t *testing.T) {
+		first, second, third := uuid.NewString(), uuid.NewString(), uuid.NewString()
+		unlock := func(id, title string) {
+			t.Helper()
+			publish("unlock.granted", map[string]string{"userId": author.String(), "achievementId": id, "code": "c", "title": title})
+		}
+		unlock(first, "First review")
+		unlock(second, "Movie critic")
+		unlock(first, "First review")
+		c := inbox(1)[0]
+		if c.Type != "achievement" || c.Count != 2 || c.Body != "Получено достижение «Movie critic» и ещё 1" || c.Subject != "Movie critic" ||
+			len(c.Actors) != 0 || c.ActorID != nil || c.IsRead {
+			t.Fatalf("card=%+v", c)
+		}
+		pushes("Получено достижение «First review»")
+		readAll()
+
+		unlock(second, "Movie critic") // already announced, also after reading
+		if !inbox(1)[0].IsRead {
+			t.Fatal("the same achievement was announced again")
+		}
+		pushes()
+
+		unlock(third, "") // published by the version before titles
+		if c := inbox(1)[0]; c.Count != 1 || c.Body != "Получено новое достижение" || c.Subject != "" {
+			t.Fatalf("card=%+v", c)
+		}
+		pushes("Получено новое достижение")
+
+		// The same achievement of another person is separate news.
+		publish("unlock.granted", map[string]string{"userId": ids[2].String(), "achievementId": first, "title": "First review"})
+		if cards := inbox(2); len(cards) != 1 || cards[0].Count != 1 {
+			t.Fatalf("cards=%+v", cards)
+		}
+		pushes("Получено достижение «First review»")
+		readAll()
+	})
+
 	t.Run("every type has a switch", func(t *testing.T) {
 		req := httptest.NewRequest("PATCH", "/v1/notification-settings", strings.NewReader(
-			`{"items":[{"name":"battle_vote","enabled":false},{"name":"list_like","enabled":false},{"name":"follow_approved","enabled":false}]}`))
+			`{"items":[{"name":"battle_vote","enabled":false},{"name":"list_like","enabled":false},{"name":"follow_approved","enabled":false},{"name":"achievement","enabled":false}]}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer 1")
 		rec := httptest.NewRecorder()
@@ -324,15 +362,21 @@ func TestNotificationsIntegration(t *testing.T) {
 				Enabled bool   `json:"enabled"`
 			} `json:"items"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Items) != 8 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Items) != 9 {
 			t.Fatalf("%d %s %v", rec.Code, rec.Body.String(), err)
 		}
 		for _, item := range out.Items {
-			off := item.Name == "battle_vote" || item.Name == "list_like" || item.Name == "follow_approved"
+			off := item.Name == "battle_vote" || item.Name == "list_like" || item.Name == "follow_approved" || item.Name == "achievement"
 			if item.Enabled == off || len(item.Title) < 2 || len(item.Text) < 2 {
 				t.Errorf("item=%+v", item)
 			}
 		}
+		before := len(inbox(1))
+		publish("unlock.granted", map[string]string{"userId": author.String(), "achievementId": uuid.NewString(), "title": "Muted"})
+		if len(inbox(1)) != before {
+			t.Fatal("notified about a muted type")
+		}
+		pushes()
 	})
 
 	t.Run("cards from before the migration", func(t *testing.T) {

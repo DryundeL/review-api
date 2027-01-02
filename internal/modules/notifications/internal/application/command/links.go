@@ -59,6 +59,8 @@ func appPage(item ports.Notification) (string, url.Values) {
 	case item.TypeName == domain.TypeFollowRequest:
 		query.Set("tab", "requests")
 		return "/profile", query
+	case item.TypeName == domain.TypeAchievement:
+		return "/achievements", query
 	case item.ReviewID != nil:
 		if item.CommentID != nil {
 			query.Set("commentId", item.CommentID.String())

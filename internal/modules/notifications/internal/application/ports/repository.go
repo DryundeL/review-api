@@ -35,12 +35,14 @@ type Notification struct {
 	ID       uuid.UUID
 	UserID   uuid.UUID
 	TypeName string
-	// ActorID is the latest person; nil when the event is anonymous or the account is gone.
+	// ActorID is the latest person; nil when the event is anonymous, has no other person or the
+	// account is gone.
 	ActorID *uuid.UUID
-	// Subject is the title of the review or top, or the question of the battle.
+	// Subject is the title of the review, top or achievement, or the question of the battle.
 	Subject string
 	Excerpt string
-	// Total is the number of people in the card, for battle votes the votes in the battle.
+	// Total is the number of people in the card, for battle votes the votes in the battle, for
+	// achievements their number.
 	Total int
 
 	ReviewID        *uuid.UUID
@@ -69,8 +71,10 @@ type Grouping struct {
 	Key string
 	// ActorID is who caused the event, also when the card must not show it.
 	ActorID uuid.UUID
-	// OncePerActor drops the event when this person was already counted under Key, in read cards too.
+	// OncePerActor drops the event when this person was already counted, in read cards too.
 	OncePerActor bool
+	// OnceKey is what OncePerActor counts the person under; empty means Key.
+	OnceKey string
 	// CountActors adds one to Total of the card; otherwise Total is replaced.
 	CountActors bool
 }

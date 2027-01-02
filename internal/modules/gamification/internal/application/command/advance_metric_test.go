@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/google/uuid"
@@ -81,11 +82,13 @@ func (f *fakeAchievements) GrantCompletionSet(context.Context, uuid.UUID) error 
 }
 
 type fakePublisher struct {
-	events []string
+	events   []string
+	payloads []any
 }
 
-func (p *fakePublisher) Publish(_ context.Context, eventName, _ string, _ any) error {
+func (p *fakePublisher) Publish(_ context.Context, eventName, _ string, payload any) error {
 	p.events = append(p.events, eventName)
+	p.payloads = append(p.payloads, payload)
 	return nil
 }
 
@@ -98,7 +101,7 @@ func TestAdvanceMetricIdempotentAndUnlock(t *testing.T) {
 			Metric string
 			Target int
 		}{
-			{UnlockCandidate: ports.UnlockCandidate{ID: achID, Code: "first_review", RewardPoints: 5}, Metric: "reviews_published", Target: 1},
+			{UnlockCandidate: ports.UnlockCandidate{ID: achID, Code: "first_review", Title: "First review", RewardPoints: 5}, Metric: "reviews_published", Target: 1},
 		},
 	}
 	wallet := &fakeWallet{}
@@ -121,6 +124,10 @@ func TestAdvanceMetricIdempotentAndUnlock(t *testing.T) {
 	}
 	if len(pub.events) != 1 || pub.events[0] != contract.EventUnlockGranted {
 		t.Fatalf("events=%v", pub.events)
+	}
+	want := map[string]string{"userId": uid.String(), "achievementId": achID.String(), "code": "first_review", "title": "First review"}
+	if got, _ := pub.payloads[0].(map[string]string); !maps.Equal(got, want) {
+		t.Fatalf("payload=%v", pub.payloads[0])
 	}
 
 	applied, value, err = h.Handle(context.Background(), uid, "reviews_published", 1, "ach:pub:1")

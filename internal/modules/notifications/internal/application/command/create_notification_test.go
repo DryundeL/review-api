@@ -145,6 +145,30 @@ func TestCreateBattleVoteIsAnonymous(t *testing.T) {
 	}
 }
 
+func TestCreateAchievementHasNoActor(t *testing.T) {
+	t.Parallel()
+	f := newCreateFake()
+	user, achievement := uuid.New(), uuid.New()
+	f.handle(t, "", CreateInput{RecipientID: user, TypeName: domain.TypeAchievement, AchievementID: &achievement, Subject: "First review"})
+	if len(f.saved) != 1 || f.saved[0].ActorID != nil || f.saved[0].Total != 1 ||
+		len(f.botTexts) != 1 || f.botTexts[0] != "Получено достижение «First review»" {
+		t.Fatalf("saved=%+v push=%q", f.saved, f.botTexts)
+	}
+	want := ports.Grouping{
+		Key: "achievement", OnceKey: "achievement:" + achievement.String(), ActorID: user, OncePerActor: true, CountActors: true,
+	}
+	if f.grouping != want {
+		t.Fatalf("grouping=%+v", f.grouping)
+	}
+	// Other types still need a person, and an achievement needs its ID.
+	f = newCreateFake()
+	f.handle(t, "", CreateInput{RecipientID: user, TypeName: domain.TypeFollow})
+	f.handle(t, "", CreateInput{RecipientID: user, TypeName: domain.TypeAchievement})
+	if len(f.saved) != 0 {
+		t.Fatalf("saved=%+v", f.saved)
+	}
+}
+
 func TestPushButtonOpensThePage(t *testing.T) {
 	t.Parallel()
 	id, comment, parent := uuid.New(), uuid.New(), uuid.New()
@@ -157,6 +181,7 @@ func TestPushButtonOpensThePage(t *testing.T) {
 		"/battles/" + s:         {TypeName: domain.TypeBattleVote, BattleID: &id},
 		"/profiles/" + s:        {TypeName: domain.TypeFollow, ActorID: &id},
 		"/profile?tab=requests": {TypeName: domain.TypeFollowRequest, ActorID: &id},
+		"/achievements":         {TypeName: domain.TypeAchievement},
 	} {
 		// The app may live under a path, with or without a trailing slash.
 		for _, base := range []string{"https://app.example", "https://app.example/sub/"} {

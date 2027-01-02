@@ -84,6 +84,7 @@ func (h *AdvanceMetricHandler) Handle(
 					"userId":        userID.String(),
 					"achievementId": c.ID.String(),
 					"code":          c.Code,
+					"title":         c.Title,
 				}); err != nil {
 					return err
 				}

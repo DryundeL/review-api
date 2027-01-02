@@ -98,6 +98,7 @@ type AchievementProgress struct {
 type UnlockCandidate struct {
 	ID           uuid.UUID
 	Code         string
+	Title        string
 	RewardPoints int
 }
 

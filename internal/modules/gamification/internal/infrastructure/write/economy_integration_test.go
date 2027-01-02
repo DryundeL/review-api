@@ -277,6 +277,11 @@ func TestZeroPointsKeepAchievements(t *testing.T) {
 	if n := d.count(`SELECT COUNT(*) FROM point_grants WHERE reason <> 'achievement'`); n != 0 {
 		t.Fatalf("activity grants = %d", n)
 	}
+	// Notifications take the title from the event.
+	if n := d.count(`SELECT COUNT(*) FROM outbox_messages WHERE event_name = 'unlock.granted'
+		AND payload->>'userId' = $1 AND payload->>'title' IN ('First review', 'Not alone')`, author.String()); n != 2 {
+		t.Fatalf("titled unlock events = %d", n)
+	}
 }
 
 func TestCompletionSet(t *testing.T) {

@@ -345,7 +345,7 @@ func (r *Repository) BumpMetric(ctx context.Context, userID uuid.UUID, metric st
 
 func (r *Repository) ListUnlockable(ctx context.Context, userID uuid.UUID, metric string, value int) ([]ports.UnlockCandidate, error) {
 	const q = `
-		SELECT a.id, a.code, a.reward_points
+		SELECT a.id, a.code, a.title, a.reward_points
 		FROM achievements a
 		WHERE a.is_active = TRUE
 		  AND a.metric = $2
@@ -364,7 +364,7 @@ func (r *Repository) ListUnlockable(ctx context.Context, userID uuid.UUID, metri
 	out := make([]ports.UnlockCandidate, 0)
 	for rows.Next() {
 		var c ports.UnlockCandidate
-		if err := rows.Scan(&c.ID, &c.Code, &c.RewardPoints); err != nil {
+		if err := rows.Scan(&c.ID, &c.Code, &c.Title, &c.RewardPoints); err != nil {
 			return nil, fmt.Errorf("scan unlockable: %w", err)
 		}
 		out = append(out, c)

@@ -61,6 +61,17 @@ var linkRules = map[string]linkRule{
 	"smotrim": {kinds: kindEpisodic | kindFilm, domains: []string{"smotrim.ru"}},
 	"mosfilm": {kinds: kindEpisodic | kindFilm, domains: []string{"mosfilm.ru"}},
 
+	"justwatch":      {kinds: kindEpisodic | kindFilm, domains: []string{"justwatch.com"}},
+	"prime_video":    {kinds: kindEpisodic | kindFilm, domains: []string{"primevideo.com"}},
+	"disney_plus":    {kinds: kindEpisodic | kindFilm, domains: []string{"disneyplus.com"}},
+	"hbo_max":        {kinds: kindEpisodic | kindFilm, domains: []string{"hbomax.com", "max.com"}},
+	"apple_tv":       {kinds: kindEpisodic | kindFilm, domains: []string{"tv.apple.com"}},
+	"paramount_plus": {kinds: kindEpisodic | kindFilm, domains: []string{"paramountplus.com"}},
+	"peacock":        {kinds: kindEpisodic | kindFilm, domains: []string{"peacocktv.com"}},
+	"mubi":           {kinds: kindEpisodic | kindFilm, domains: []string{"mubi.com"}},
+	"tubi":           {kinds: kindEpisodic | kindFilm, domains: []string{"tubitv.com"}},
+	"viki":           {kinds: kindEpisodic | kindFilm, domains: []string{"viki.com"}},
+
 	"steam":         {kinds: kindGame, domains: []string{"store.steampowered.com"}},
 	"gog":           {kinds: kindGame, domains: []string{"gog.com"}},
 	"epic":          {kinds: kindGame, domains: []string{"store.epicgames.com"}},

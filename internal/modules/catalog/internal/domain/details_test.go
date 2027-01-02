@@ -174,6 +174,17 @@ func TestLinks(t *testing.T) {
 		{"series", Link{Kind: "start", URL: "https://start.ru/watch/x"}},
 		{"cartoon_series", Link{Kind: "smotrim", URL: "https://smotrim.ru/brand/70953"}},
 		{"movie", Link{Kind: "mosfilm", URL: "https://cinema.mosfilm.ru/films/35142/"}},
+		{"movie", Link{Kind: "justwatch", URL: "https://www.justwatch.com/us/movie/spirited-away"}},
+		{"series", Link{Kind: "prime_video", URL: "https://www.primevideo.com/detail/x"}},
+		{"cartoon_movie", Link{Kind: "disney_plus", URL: "https://www.disneyplus.com/movies/x"}},
+		{"series", Link{Kind: "hbo_max", URL: "https://play.hbomax.com/show/x"}},
+		{"series", Link{Kind: "hbo_max", URL: "https://www.max.com/shows/x"}},
+		{"series", Link{Kind: "apple_tv", URL: "https://tv.apple.com/us/show/severance/x"}},
+		{"series", Link{Kind: "paramount_plus", URL: "https://www.paramountplus.com/shows/x/"}},
+		{"series", Link{Kind: "peacock", URL: "https://www.peacocktv.com/watch-online/tv/x"}},
+		{"movie", Link{Kind: "mubi", URL: "https://mubi.com/en/films/first-cow"}},
+		{"anime_movie", Link{Kind: "tubi", URL: "https://tubitv.com/movies/1/x"}},
+		{"dorama", Link{Kind: "viki", URL: "https://www.viki.com/tv/x"}},
 	}
 	for _, tc := range ok {
 		if _, err := importInfo(t, tc.typ, Info{Links: []Link{tc.link}}); err != nil {
@@ -202,6 +213,10 @@ func TestLinks(t *testing.T) {
 		{"cinema for a game", "game", Link{Kind: "okko", URL: "https://okko.tv/movie/x"}},
 		{"cinema on another cinema's host", "movie", Link{Kind: "ivi", URL: "https://okko.tv/movie/x"}},
 		{"cinema lookalike", "movie", Link{Kind: "start", URL: "https://kickstart.ru/watch/x"}},
+		{"streaming service for a book", "book", Link{Kind: "prime_video", URL: "https://www.primevideo.com/detail/x"}},
+		{"streaming service for a game", "game", Link{Kind: "justwatch", URL: "https://www.justwatch.com/us/movie/x"}},
+		{"apple page outside apple tv", "movie", Link{Kind: "apple_tv", URL: "https://apps.apple.com/app/x"}},
+		{"max lookalike", "series", Link{Kind: "hbo_max", URL: "https://imax.com/movies/x"}},
 	}
 	for _, tc := range bad {
 		t.Run(tc.name, func(t *testing.T) {
